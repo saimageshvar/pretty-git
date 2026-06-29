@@ -24,12 +24,16 @@ func (m PickerMode) String() string {
 
 // keyMap defines all keybindings for the branch view.
 type keyMap struct {
-	Up      key.Binding
-	Down    key.Binding
-	Switch  key.Binding
-	Edit    key.Binding
-	EscBack key.Binding // esc: clear filter if active, else quit
-	Quit    key.Binding // ctrl+c: force quit
+	Up       key.Binding
+	Down     key.Binding
+	PageUp   key.Binding
+	PageDown key.Binding
+	Switch   key.Binding
+	Edit     key.Binding
+	EscBack  key.Binding // esc: clear filter if active, else quit
+	Quit     key.Binding // ctrl+c: force quit
+
+	mode PickerMode
 }
 
 // defaultKeyMap returns the keybindings used by the branch view.
@@ -42,6 +46,14 @@ func defaultKeyMap(mode PickerMode) keyMap {
 		Down: key.NewBinding(
 			key.WithKeys("down"),
 			key.WithHelp("↓", "down"),
+		),
+		PageUp: key.NewBinding(
+			key.WithKeys("pgup", "ctrl+u"),
+			key.WithHelp("PgUp", "page up"),
+		),
+		PageDown: key.NewBinding(
+			key.WithKeys("pgdown", "ctrl+d"),
+			key.WithHelp("PgDn", "page dn"),
 		),
 		Switch: key.NewBinding(
 			key.WithKeys("enter"),
@@ -58,11 +70,16 @@ func defaultKeyMap(mode PickerMode) keyMap {
 		Quit: key.NewBinding(
 			key.WithKeys("ctrl+c"),
 		),
+		mode: mode,
 	}
 }
 
 // ShortHelp implements help.KeyMap — shown in normal navigation mode.
+// Edit is only offered in ModeSwitch; merge-selection has no edit affordance.
 func (k keyMap) ShortHelp() []key.Binding {
+	if k.mode == ModeSelect {
+		return []key.Binding{k.Up, k.Down, k.Switch, k.EscBack}
+	}
 	return []key.Binding{k.Up, k.Down, k.Switch, k.Edit, k.EscBack}
 }
 

@@ -35,18 +35,30 @@ type detailLoadedMsg struct {
 	err    error
 }
 
-type commitsReloadedMsg struct {
-	commits    []git.Commit
-	err        error
-	generation int
+// baseLoadedMsg carries a fresh "base" set — the ref's commits with only the
+// boolean filters applied (no grep). It is the source for instant client-side
+// filtering. Issued when a boolean filter toggles.
+type baseLoadedMsg struct {
+	commits []git.Commit
+	err     error
+	gen     int
 }
 
-type debouncedSearchMsg struct{ generation int }
+// grepLoadedMsg carries full-history `git log --grep` matches, merged into the
+// instant client-side results so older matches beyond the loaded set surface.
+type grepLoadedMsg struct {
+	commits []git.Commit
+	err     error
+	gen     int
+}
+
+type debouncedSearchMsg struct{ gen int }
 
 // ── Model ───────────────────────────────────────────────────────────────────
 
 type Model struct {
-	commits     []git.Commit
+	commits     []git.Commit // currently displayed (filtered) list
+	base        []git.Commit // ref + boolean filters, no grep — instant-filter source
 	cursor      int
 	offset      int
 	visibleRows int
@@ -55,7 +67,7 @@ type Model struct {
 	repoName    string
 	ref         string
 
-	focusedPane pane // paneList or paneDetail
+	focusedPane pane // paneList, paneDetail, or paneFilters
 
 	detail       *git.CommitDetail
 	detailHash   string
@@ -69,13 +81,12 @@ type Model struct {
 	filterSkipMerges bool
 	filterCursor     int  // 0 = My commits, 1 = Skip merges
 	userEmail        string
-	listLoading      bool // true while re-fetching after a filter change
-	filterGeneration int  // incremented each filter toggle to drop stale results
+	listLoading      bool // true while a git-side (base/grep) fetch is in flight
 
-	// Search
-	searchInput      textinput.Model
-	searchText       string // last applied grep pattern
-	searchGeneration int    // incremented on each keystroke for debounce
+	// Always-on fuzzy filter (fzf-style). Instant client-side narrowing of the
+	// loaded set, plus a debounced git-grep refetch over full history.
+	filterInput textinput.Model
+	gen         int // bumped on any filter change; async results carry their gen
 
 	help    help.Model
 	keys    keyMap
@@ -101,17 +112,19 @@ func New(commits []git.Commit, repoName, ref string, termWidth, termHeight int) 
 	sp.Spinner = spinner.MiniDot
 	sp.Style = lipgloss.NewStyle().Bold(true).Foreground(ui.ColorAccent)
 
-	si := textinput.New()
-	si.Placeholder = "search commits…"
-	si.CharLimit = 150
-	si.Width = termWidth / 2
-	si.Prompt = "  / "
-	si.PromptStyle = lipgloss.NewStyle().Foreground(ui.ColorKeyHint).Bold(true)
-	si.TextStyle = lipgloss.NewStyle().Foreground(ui.ColorHeader)
-	si.PlaceholderStyle = lipgloss.NewStyle().Foreground(ui.ColorDim)
+	fi := textinput.New()
+	fi.Placeholder = "type to filter…"
+	fi.CharLimit = 150
+	fi.Width = termWidth / 2
+	fi.Prompt = ""
+	fi.TextStyle = lipgloss.NewStyle().Foreground(ui.ColorHeader)
+	fi.PlaceholderStyle = lipgloss.NewStyle().Foreground(ui.ColorDim)
+	fi.Cursor.Style = lipgloss.NewStyle().Foreground(ui.ColorAccent)
+	_ = fi.Focus()
 
 	m := Model{
 		commits:     commits,
+		base:        commits,
 		visibleRows: vis,
 		width:       termWidth,
 		height:      termHeight,
@@ -121,7 +134,7 @@ func New(commits []git.Commit, repoName, ref string, termWidth, termHeight int) 
 		help:        h,
 		keys:        defaultKeyMap(),
 		spinner:     sp,
-		searchInput: si,
+		filterInput: fi,
 	}
 	// Pre-set detailHash so the first load's response is accepted immediately.
 	if len(commits) > 0 {
@@ -152,7 +165,7 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.width = msg.Width
 		m.height = msg.Height
 		m.help.Width = msg.Width
-		m.searchInput.Width = msg.Width/2 - 6
+		m.filterInput.Width = msg.Width/2 - 6
 		vis := min(len(m.commits), maxVisible)
 		if msg.Height > 5 && vis > msg.Height-5 {
 			vis = msg.Height - 5
@@ -166,27 +179,42 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		return m, nil
 
-	case commitsReloadedMsg:
-		if msg.generation != m.filterGeneration {
-			return m, nil // stale result from a superseded request
+	case baseLoadedMsg:
+		if msg.gen != m.gen {
+			return m, nil // superseded
+		}
+		if msg.err == nil {
+			m.base = msg.commits
+			q := m.filterInput.Value()
+			m.commits = clientFilter(m.base, q)
+			m.resetCursor()
+			if q != "" {
+				// Schedule the full-history grep refetch (loader stays on).
+				m.gen++
+				return m, tea.Batch(m.spinner.Tick, doDebounceSearch(m.gen), m.triggerLoad())
+			}
+		}
+		m.listLoading = false
+		return m, m.triggerLoad()
+
+	case debouncedSearchMsg:
+		if msg.gen != m.gen {
+			return m, nil // superseded by a newer keystroke
+		}
+		return m, doFetchGrep(m.ref, m.grepFilters(), m.gen)
+
+	case grepLoadedMsg:
+		if msg.gen != m.gen {
+			return m, nil // superseded
 		}
 		m.listLoading = false
 		if msg.err == nil {
-			m.commits = msg.commits
-			m.cursor = 0
-			m.offset = 0
+			// Merge full-history grep matches into the instant client results
+			// so author/hash matches stay and older message matches appear.
+			q := m.filterInput.Value()
+			m.commits = mergeByHash(clientFilter(m.base, q), msg.commits)
 			m.clampScroll()
-			if len(m.commits) > 0 {
-				m.detailHash = m.commits[0].Hash
-				m.detail = nil
-				m.detailLines = nil
-				m.detailOffset = 0
-				m.loading = true
-				return m, tea.Batch(m.spinner.Tick, doLoadDetail(m.commits[0].Hash))
-			}
-			m.detailHash = ""
-			m.detail = nil
-			m.detailLines = nil
+			return m, m.triggerLoad()
 		}
 		return m, nil
 
@@ -199,44 +227,14 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		return m, nil
 
-	case debouncedSearchMsg:
-		if msg.generation != m.searchGeneration {
-			return m, nil // superseded by a newer keystroke
-		}
-		m.searchText = m.searchInput.Value()
-		m.filterGeneration++
-		return m, doFetchCommits(m.ref, m.currentFilters(), m.filterGeneration)
-
 	case tea.KeyMsg:
-		// ── Search input has focus ─────────────────────────────────────────
-		if m.focusedPane == paneSearch {
-			if key.Matches(msg, m.keys.SearchExit) {
-				// esc: leave search pane; keep current searchText applied
-				m.searchInput.Blur()
-				m.focusedPane = paneList
-				return m, nil
-			}
-			prevVal := m.searchInput.Value()
-			var cmd tea.Cmd
-			m.searchInput, cmd = m.searchInput.Update(msg)
-			if m.searchInput.Value() != prevVal {
-				// Value changed: show spinner immediately, schedule debounced fetch
-				m.searchGeneration++
-				m.listLoading = true
-				gen := m.searchGeneration
-				return m, tea.Batch(cmd, m.spinner.Tick, doDebounceSearch(gen))
-			}
-			return m, cmd
-		}
-
-		// ── Filter bar has focus ───────────────────────────────────────────
+		// ── Filter bar has focus (entered via ctrl+f) ──────────────────────
 		if m.focusedPane == paneFilters {
 			switch {
-			case key.Matches(msg, m.keys.FilterExit):
-				// esc/f/enter: exit filter bar back to list (esc does NOT quit from here)
-				m.focusedPane = paneList
 			case key.Matches(msg, m.keys.Quit):
 				return m, tea.Quit
+			case key.Matches(msg, m.keys.FilterExit):
+				m.focusedPane = paneList
 			case key.Matches(msg, m.keys.FilterLeft):
 				if m.filterCursor > 0 {
 					m.filterCursor--
@@ -246,15 +244,16 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 					m.filterCursor++
 				}
 			case key.Matches(msg, m.keys.FilterToggle):
-				m.filterGeneration++
 				switch m.filterCursor {
 				case 0:
 					m.filterOnlyMine = !m.filterOnlyMine
 				case 1:
 					m.filterSkipMerges = !m.filterSkipMerges
 				}
+				// Boolean filters change the base set — refetch it (no grep).
+				m.gen++
 				m.listLoading = true
-				return m, doFetchCommits(m.ref, m.currentFilters(), m.filterGeneration)
+				return m, tea.Batch(m.spinner.Tick, doFetchBase(m.ref, m.baseFilters(), m.gen))
 			}
 			return m, nil
 		}
@@ -264,7 +263,7 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			switch {
 			case key.Matches(msg, m.keys.Quit):
 				return m, tea.Quit
-			case key.Matches(msg, m.keys.FocusList):
+			case key.Matches(msg, m.keys.EscBack), key.Matches(msg, m.keys.FocusList):
 				m.focusedPane = paneList
 			case key.Matches(msg, m.keys.Up):
 				if m.detailOffset > 0 {
@@ -284,41 +283,74 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			return m, nil
 		}
 
-		// ── List pane has focus ───────────────────────────────────────────
+		// ── List pane (always-on filter) ───────────────────────────────────
 		switch {
 		case key.Matches(msg, m.keys.Quit):
 			return m, tea.Quit
-		case key.Matches(msg, m.keys.SearchOpen):
-			m.focusedPane = paneSearch
-			m.searchInput.Focus()
-			return m, textinput.Blink
 		case key.Matches(msg, m.keys.FocusFilters):
 			m.focusedPane = paneFilters
+			return m, nil
 		case key.Matches(msg, m.keys.FocusDetail):
 			if m.detail != nil {
 				m.focusedPane = paneDetail
 			}
+			return m, nil
+		case key.Matches(msg, m.keys.EscBack):
+			// esc: clear an active filter, else quit.
+			if m.filterInput.Value() != "" {
+				m.filterInput.Reset()
+				m.gen++
+				m.commits = m.base
+				m.resetCursor()
+				m.listLoading = false
+				return m, m.triggerLoad()
+			}
+			return m, tea.Quit
 		case key.Matches(msg, m.keys.Up):
 			if m.cursor > 0 {
 				m.cursor--
 				m.clampScroll()
 				return m, m.triggerLoad()
 			}
+			return m, nil
 		case key.Matches(msg, m.keys.Down):
 			if m.cursor < len(m.commits)-1 {
 				m.cursor++
 				m.clampScroll()
 				return m, m.triggerLoad()
 			}
+			return m, nil
 		case key.Matches(msg, m.keys.PageUp):
 			m.cursor = max(m.cursor-m.visibleRows, 0)
 			m.clampScroll()
 			return m, m.triggerLoad()
 		case key.Matches(msg, m.keys.PageDown):
 			m.cursor = min(m.cursor+m.visibleRows, len(m.commits)-1)
+			if m.cursor < 0 {
+				m.cursor = 0
+			}
 			m.clampScroll()
 			return m, m.triggerLoad()
 		}
+
+		// All other keys type into the always-on filter.
+		prev := m.filterInput.Value()
+		var cmd tea.Cmd
+		m.filterInput, cmd = m.filterInput.Update(msg)
+		if m.filterInput.Value() != prev {
+			q := m.filterInput.Value()
+			m.commits = clientFilter(m.base, q) // instant client-side narrowing
+			m.resetCursor()
+			if q != "" {
+				// Schedule the debounced full-history grep refetch (loader on).
+				m.gen++
+				m.listLoading = true
+				return m, tea.Batch(cmd, m.spinner.Tick, doDebounceSearch(m.gen), m.triggerLoad())
+			}
+			m.listLoading = false
+			return m, tea.Batch(cmd, m.triggerLoad())
+		}
+		return m, cmd
 	}
 
 	return m, nil
@@ -340,26 +372,89 @@ func (m *Model) triggerLoad() tea.Cmd {
 	return doLoadDetail(hash)
 }
 
-func (m Model) currentFilters() git.CommitFilters {
-	f := git.CommitFilters{SkipMerges: m.filterSkipMerges, GrepPattern: m.searchText}
+// resetCursor moves the selection to the top after the list changes.
+func (m *Model) resetCursor() {
+	m.cursor = 0
+	m.offset = 0
+	m.clampScroll()
+}
+
+// baseFilters are the boolean-only filters (no grep) used to fetch the instant
+// client-side filtering source.
+func (m Model) baseFilters() git.CommitFilters {
+	f := git.CommitFilters{SkipMerges: m.filterSkipMerges}
 	if m.filterOnlyMine {
 		f.OnlyAuthorEmail = m.userEmail
 	}
 	return f
 }
 
+// grepFilters add the live filter text as a --grep pattern for the
+// full-history refetch.
+func (m Model) grepFilters() git.CommitFilters {
+	f := m.baseFilters()
+	f.GrepPattern = m.filterInput.Value()
+	return f
+}
+
 func doDebounceSearch(gen int) tea.Cmd {
 	return func() tea.Msg {
 		time.Sleep(250 * time.Millisecond)
-		return debouncedSearchMsg{generation: gen}
+		return debouncedSearchMsg{gen: gen}
 	}
 }
 
-func doFetchCommits(ref string, filters git.CommitFilters, gen int) tea.Cmd {
+func doFetchBase(ref string, filters git.CommitFilters, gen int) tea.Cmd {
 	return func() tea.Msg {
 		commits, err := git.ListCommits(ref, 200, filters)
-		return commitsReloadedMsg{commits: commits, err: err, generation: gen}
+		return baseLoadedMsg{commits: commits, err: err, gen: gen}
 	}
+}
+
+func doFetchGrep(ref string, filters git.CommitFilters, gen int) tea.Cmd {
+	return func() tea.Msg {
+		commits, err := git.ListCommits(ref, 200, filters)
+		return grepLoadedMsg{commits: commits, err: err, gen: gen}
+	}
+}
+
+// clientFilter narrows commits to those whose subject, author, short hash, or
+// body contains q (case-insensitive). Empty q returns the input unchanged.
+func clientFilter(commits []git.Commit, q string) []git.Commit {
+	if strings.TrimSpace(q) == "" {
+		return commits
+	}
+	ql := strings.ToLower(q)
+	var out []git.Commit
+	for _, c := range commits {
+		if strings.Contains(strings.ToLower(c.Subject), ql) ||
+			strings.Contains(strings.ToLower(c.Author), ql) ||
+			strings.Contains(strings.ToLower(c.ShortHash), ql) ||
+			strings.Contains(strings.ToLower(c.Body), ql) {
+			out = append(out, c)
+		}
+	}
+	return out
+}
+
+// mergeByHash returns primary followed by any extra commits not already
+// present (deduped by full hash), preserving order.
+func mergeByHash(primary, extra []git.Commit) []git.Commit {
+	seen := make(map[string]bool, len(primary))
+	out := make([]git.Commit, 0, len(primary)+len(extra))
+	for _, c := range primary {
+		if !seen[c.Hash] {
+			seen[c.Hash] = true
+			out = append(out, c)
+		}
+	}
+	for _, c := range extra {
+		if !seen[c.Hash] {
+			seen[c.Hash] = true
+			out = append(out, c)
+		}
+	}
+	return out
 }
 
 func (m *Model) clampScroll() {
@@ -387,16 +482,14 @@ func (m Model) View() string {
 	var sb strings.Builder
 
 	// ── Header ──────────────────────────────────────────────────────────────
-	badge := ui.StyleCountBadge.Render(fmt.Sprintf("%d commits", len(m.commits)))
-	refLabel := lipgloss.NewStyle().Foreground(ui.ColorAccent).Bold(true).Italic(true).Render(m.ref)
-	sb.WriteString(ui.StyleHeader.Render("  Log") + "  " + refLabel + "  " +
-		ui.StyleAccent.Render(m.repoName) + "  " + badge + "\n")
+	badge := fmt.Sprintf("%d commits", len(m.commits))
+	sb.WriteString(ui.Header(ui.IconLog, "Log", m.ref, m.repoName, badge) + "\n")
 	sb.WriteString(ui.StyleDivider.Render(strings.Repeat("─", m.width)) + "\n")
 
-	// ── Search bar ──────────────────────────────────────────────────────────
-	sb.WriteString(m.renderSearchBar() + "\n")
+	// ── Always-on filter line ────────────────────────────────────────────────
+	sb.WriteString(m.renderFilterLine() + "\n")
 
-	// ── Filter bar ──────────────────────────────────────────────────────────
+	// ── Boolean filter bar ────────────────────────────────────────────────────
 	sb.WriteString(m.renderFilterBar() + "\n")
 
 	// ── Column headers ───────────────────────────────────────────────────────
@@ -412,8 +505,6 @@ func (m Model) View() string {
 		sb.WriteString("  " + m.help.ShortHelpView(m.keys.filterHelp()))
 	case paneDetail:
 		sb.WriteString("  " + m.help.ShortHelpView(m.keys.detailHelp()))
-	case paneSearch:
-		sb.WriteString("  " + m.help.ShortHelpView(m.keys.searchHelp()))
 	default:
 		sb.WriteString("  " + m.help.ShortHelpView(m.keys.listHelp()))
 	}
@@ -421,26 +512,14 @@ func (m Model) View() string {
 	return sb.String()
 }
 
-// renderSearchBar renders the text search input row.
-func (m Model) renderSearchBar() string {
-	focused := m.focusedPane == paneSearch
-	if focused {
-		// Show the active textinput
-		bar := m.searchInput.View()
-		hint := ui.StyleDim.Render("  esc done")
-		if m.listLoading {
-			hint += "  " + m.spinner.View()
-		}
-		return bar + hint
+// renderFilterLine renders the always-on fuzzy filter input. A loader is shown
+// while the debounced full-history git-grep refetch is in flight.
+func (m Model) renderFilterLine() string {
+	bar := "  " + ui.StyleDim.Render("filter: ") + m.filterInput.View()
+	if m.listLoading {
+		bar += "  " + m.spinner.View() + " " + ui.StyleDim.Render("searching history…")
 	}
-	// Inactive: show hint or current query
-	if m.searchText != "" {
-		label := ui.StyleKeyHint.Render("  / ")
-		query := lipgloss.NewStyle().Foreground(ui.ColorAccent).Italic(true).Render(m.searchText)
-		hint := ui.StyleDim.Render("  (/ to change)")
-		return label + query + hint
-	}
-	return ui.StyleDim.Render("  / to search")
+	return bar
 }
 
 // renderFilterBar renders the checkbox filter row.
@@ -453,7 +532,7 @@ func (m Model) renderFilterBar() string {
 	if focused {
 		hint = ui.StyleDim.Render("  ←/→ move · space toggle · esc done")
 	} else {
-		hint = ui.StyleDim.Render("  f to filter")
+		hint = ui.StyleDim.Render("  ctrl+f to filter")
 	}
 
 	bar := "  " + mine + "    " + merges + hint

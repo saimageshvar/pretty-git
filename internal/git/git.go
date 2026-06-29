@@ -431,6 +431,21 @@ func CurrentBranch() string {
 	return name
 }
 
+// ConflictedFiles returns the paths with unresolved merge conflicts, or nil.
+func ConflictedFiles() []string {
+	out, err := run("git", "diff", "--name-only", "--diff-filter=U")
+	if err != nil {
+		return nil
+	}
+	var files []string
+	for _, line := range strings.Split(strings.TrimSpace(out), "\n") {
+		if line = strings.TrimSpace(line); line != "" {
+			files = append(files, line)
+		}
+	}
+	return files
+}
+
 // RepoName returns the basename of the current git repository root.
 func RepoName() string {
 	out, err := run("git", "rev-parse", "--show-toplevel")

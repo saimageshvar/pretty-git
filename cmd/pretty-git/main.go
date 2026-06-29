@@ -5,6 +5,9 @@ import (
 	"fmt"
 	"os"
 
+	"github.com/charmbracelet/lipgloss"
+
+	ui "github.com/sai/pretty-git/internal/ui"
 	"github.com/sai/pretty-git/internal/update"
 )
 
@@ -16,15 +19,17 @@ var (
 
 func main() {
 	if len(os.Args) < 2 {
-		fmt.Fprintln(os.Stderr, "usage: pgit <command>")
-		fmt.Fprintln(os.Stderr, "  branch                    browse & switch branches")
-		fmt.Fprintln(os.Stderr, "  checkout                  browse & switch branches")
-		fmt.Fprintln(os.Stderr, "  checkout <name>           switch to branch (create if missing)")
-		fmt.Fprintln(os.Stderr, "  checkout -b [name]        create new branch")
-		fmt.Fprintln(os.Stderr, "  list                      print branch tree (piped to pager)")
-		fmt.Fprintln(os.Stderr, "  log                       browse commit log")
-		fmt.Fprintln(os.Stderr, "  merge                     pick & merge a branch")
+		fmt.Fprint(os.Stderr, usage())
 		os.Exit(1)
+	}
+
+	switch os.Args[1] {
+	case "-h", "--help", "help":
+		fmt.Fprint(os.Stdout, usage())
+		return
+	case "-v", "--version", "version":
+		printVersion()
+		return
 	}
 
 	runWithUpdate := func(command string, run func()) {
@@ -38,7 +43,7 @@ func main() {
 	case "checkout":
 		runWithUpdate("checkout", func() { runCheckout(os.Args[2:]) })
 	case "log":
-		runWithUpdate("log", runLog)
+		runWithUpdate("log", func() { runLog(os.Args[2:]) })
 	case "merge":
 		runWithUpdate("merge", runMerge)
 	case "list":
@@ -46,7 +51,32 @@ func main() {
 	case "prompt":
 		runWithUpdate("prompt", func() { runPrompt(os.Args[2:]) })
 	default:
-		fmt.Fprintf(os.Stderr, "unknown command: %s\n", os.Args[1])
+		fmt.Fprintf(os.Stderr, "unknown command: %s\n\n", os.Args[1])
+		fmt.Fprint(os.Stderr, usage())
 		os.Exit(1)
 	}
+}
+
+// usage returns the top-level help text listing every command.
+func usage() string {
+	return "usage: pgit <command>\n" +
+		"  branch                    browse & switch branches\n" +
+		"  checkout                  browse & switch branches\n" +
+		"  checkout <name>           switch to branch (create if missing)\n" +
+		"  checkout -b [name]        create new branch (-p parent, -d description)\n" +
+		"  list                      print branch tree (piped to pager)\n" +
+		"  log [ref]                 browse commit log\n" +
+		"  merge                     pick & merge a branch into the current one\n" +
+		"  prompt                    print git context for your shell prompt\n" +
+		"\n" +
+		"  -v, --version             print version information\n" +
+		"  -h, --help                show this help\n"
+}
+
+// printVersion writes the build version, commit, and date to stdout.
+func printVersion() {
+	verS := lipgloss.NewStyle().Bold(true).Foreground(ui.ColorAccent).Render(version)
+	fmt.Printf("%s %s\n", lipgloss.NewStyle().Bold(true).Render("pgit"), verS)
+	fmt.Printf("  %s  %s\n", ui.StyleDim.Render("commit"), commit)
+	fmt.Printf("  %s   %s\n", ui.StyleDim.Render("built"), date)
 }

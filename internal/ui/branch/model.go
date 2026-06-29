@@ -83,6 +83,16 @@ type Model struct {
 
 	spinner spinner.Model
 	mode    PickerMode // controls Enter behavior: ModeSwitch or ModeSelect
+	// selectTarget, when set in ModeSelect, names the branch the selection acts
+	// upon (e.g. the current branch a merge will land in). Drives the header.
+	selectTarget string
+}
+
+// WithSelectPrompt sets the target branch shown in the ModeSelect header
+// (e.g. "⛙ Merge into <target>"). Returns the model for chaining.
+func (m Model) WithSelectPrompt(target string) Model {
+	m.selectTarget = target
+	return m
 }
 
 type switchDoneMsg struct {
@@ -287,8 +297,29 @@ func (m Model) updateKeys(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		}
 		return m, nil
 
+	case key.Matches(msg, m.keys.PageUp):
+		m.cursor -= m.visibleRows
+		if m.cursor < 0 {
+			m.cursor = 0
+		}
+		m.clampScroll()
+		return m, nil
+
+	case key.Matches(msg, m.keys.PageDown):
+		m.cursor += m.visibleRows
+		if m.cursor > len(m.filtered)-1 {
+			m.cursor = len(m.filtered) - 1
+		}
+		if m.cursor < 0 {
+			m.cursor = 0
+		}
+		m.clampScroll()
+		return m, nil
+
 	case key.Matches(msg, m.keys.Edit):
-		if len(m.filtered) == 0 {
+		// Edit is only available when switching branches, not when selecting
+		// one for another operation (e.g. merge).
+		if m.mode == ModeSelect || len(m.filtered) == 0 {
 			return m, nil
 		}
 		b := m.filtered[m.cursor].branch
@@ -764,11 +795,18 @@ func (m Model) View() string {
 
 	var sb strings.Builder
 
-	// Header
-	badge := ui.StyleCountBadge.Render(fmt.Sprintf("%d local · %d remote", m.localCount, m.remoteCount))
-	sb.WriteString(ui.StyleHeader.Render("  Branches") + "  " +
-		ui.StyleAccent.Render(m.repoName) + "  " + badge + "\n")
-	sb.WriteString(ui.StyleDivider.Render(strings.Repeat("─", m.width)) + "\n")
+	// Header — merge-selection mode gets a distinct title + prompt so it's
+	// never mistaken for plain branch browsing.
+	if m.mode == ModeSelect && m.selectTarget != "" {
+		sb.WriteString(ui.Header(ui.IconMerge, "Merge into", m.selectTarget, m.repoName, "merge") + "\n")
+		sb.WriteString(ui.StyleDivider.Render(strings.Repeat("─", m.width)) + "\n")
+		sb.WriteString("  " + ui.StyleDim.Render("Select a branch to merge into ") +
+			lipgloss.NewStyle().Foreground(ui.ColorAccent).Bold(true).Render(m.selectTarget) + "\n")
+	} else {
+		badge := fmt.Sprintf("%d local · %d remote", m.localCount, m.remoteCount)
+		sb.WriteString(ui.Header(ui.IconBranches, "Branches", "", m.repoName, badge) + "\n")
+		sb.WriteString(ui.StyleDivider.Render(strings.Repeat("─", m.width)) + "\n")
+	}
 
 	lw := m.listWidth()
 	dw := m.detailWidth()
@@ -792,9 +830,7 @@ func (m Model) viewEditForm() string {
 	var sb strings.Builder
 
 	// Header
-	badge := ui.StyleCountBadge.Render("edit branch")
-	targetS := lipgloss.NewStyle().Foreground(ui.ColorAccent).Bold(true).Render(m.editTargetBranch)
-	sb.WriteString(ui.StyleHeader.Render("  ✦ Edit Branch") + "  " + targetS + "  " + badge + "\n")
+	sb.WriteString(ui.Header(ui.IconEdit, "Edit Branch", m.editTargetBranch, "", "edit branch") + "\n")
 	sb.WriteString(ui.StyleDivider.Render(strings.Repeat("─", m.width)) + "\n")
 
 	sb.WriteString(m.editRenderParentField() + "\n")
@@ -914,27 +950,26 @@ func (m Model) editPickerLines() []string {
 }
 
 func (m Model) editFooter() string {
-	dc := lipgloss.NewStyle().Foreground(ui.ColorHeader)
-
 	if m.editSaving {
 		return "  " + m.spinner.View() + " " +
 			lipgloss.NewStyle().Foreground(ui.ColorParentAhead).Bold(true).Render("saving…")
 	}
 
 	if m.editFocused == editFocusParent {
-		return "  " +
-			ui.StyleKeyHint.Render("↑/↓") + dc.Render(" navigate  ") +
-			ui.StyleKeyHint.Render("enter") + dc.Render(" select  ") +
-			ui.StyleKeyHint.Render("ctrl+d") + dc.Render(" clear  ") +
-			ui.StyleKeyHint.Render("tab") + dc.Render(" next field  ") +
-			ui.StyleKeyHint.Render("esc") + dc.Render(" cancel")
+		return "  " + ui.RenderHints(
+			[2]string{"↑/↓", "navigate"},
+			[2]string{"enter", "select"},
+			[2]string{"ctrl+d", "clear"},
+			[2]string{"tab", "next field"},
+			[2]string{"esc", "cancel"},
+		)
 	}
 
-	return "  " +
-		ui.StyleKeyHint.Render("tab") + dc.Render("/") +
-		ui.StyleKeyHint.Render("shift+tab") + dc.Render(" navigate  ") +
-		ui.StyleKeyHint.Render("enter") + dc.Render(" save  ") +
-		ui.StyleKeyHint.Render("esc") + dc.Render(" cancel")
+	return "  " + ui.RenderHints(
+		[2]string{"tab/shift+tab", "navigate"},
+		[2]string{"enter", "save"},
+		[2]string{"esc", "cancel"},
+	)
 }
 
 
@@ -1142,134 +1177,30 @@ func padRight(s string, w int) string {
 
 // ── Tree builders ──────────────────────────────────────────────────────────
 
-// buildRenderItems converts a flat branch list into a DFS-ordered []renderItem.
+// buildRenderItems converts a flat branch list into a DFS-ordered []renderItem,
+// with remote branches appended flat at the end.
 func buildRenderItems(branches []git.Branch) []renderItem {
-	nameToIdx := make(map[string]int)
-	for i, b := range branches {
-		if !b.IsRemote {
-			nameToIdx[b.Name] = i
-		}
+	nodes := ui.BuildBranchTree(branches, "")
+	result := make([]renderItem, 0, len(nodes)+len(branches))
+	for _, n := range nodes {
+		result = append(result, renderItem{branch: n.Branch, treePrefix: n.TreePrefix, depth: n.Depth})
 	}
-
-	children := make(map[string][]git.Branch)
-	for _, b := range branches {
-		if b.IsRemote {
-			continue
-		}
-		if b.Parent != "" {
-			if _, ok := nameToIdx[b.Parent]; ok {
-				children[b.Parent] = append(children[b.Parent], b)
-				continue
-			}
-		}
-		children[""] = append(children[""], b)
-	}
-
-	var result []renderItem
-
-	var dfs func(parentName string, isLastAtDepth []bool)
-	dfs = func(parentName string, isLastAtDepth []bool) {
-		kids := children[parentName]
-		for i, b := range kids {
-			isLast := i == len(kids)-1
-			depth := len(isLastAtDepth)
-
-			prefix := ""
-			for d := 0; d < depth; d++ {
-				if isLastAtDepth[d] {
-					prefix += "   "
-				} else {
-					prefix += "│  "
-				}
-			}
-			if isLast {
-				prefix += "└─ "
-			} else {
-				prefix += "├─ "
-			}
-
-			result = append(result, renderItem{
-				branch:     b,
-				treePrefix: prefix,
-				depth:      depth,
-			})
-
-			next := make([]bool, depth+1)
-			copy(next, isLastAtDepth)
-			next[depth] = isLast
-			dfs(b.Name, next)
-		}
-	}
-
-	dfs("", []bool{})
-
-	// Append remote branches flat
 	for _, b := range branches {
 		if b.IsRemote {
 			result = append(result, renderItem{branch: b})
 		}
 	}
-
 	return result
 }
 
 // buildEditPickerItems builds picker items for the edit form's parent picker.
 // Only local branches are included; the branch being edited is excluded.
 func buildEditPickerItems(branches []git.Branch, exclude string) []renderItem {
-	nameToIdx := make(map[string]int)
-	for i, b := range branches {
-		if !b.IsRemote && b.Name != exclude {
-			nameToIdx[b.Name] = i
-		}
+	nodes := ui.BuildBranchTree(branches, exclude)
+	result := make([]renderItem, 0, len(nodes))
+	for _, n := range nodes {
+		result = append(result, renderItem{branch: n.Branch, treePrefix: n.TreePrefix, depth: n.Depth})
 	}
-
-	children := make(map[string][]git.Branch)
-	for _, b := range branches {
-		if b.IsRemote || b.Name == exclude {
-			continue
-		}
-		if b.Parent != "" && b.Parent != exclude {
-			if _, ok := nameToIdx[b.Parent]; ok {
-				children[b.Parent] = append(children[b.Parent], b)
-				continue
-			}
-		}
-		children[""] = append(children[""], b)
-	}
-
-	var result []renderItem
-
-	var dfs func(parentName string, isLastAtDepth []bool)
-	dfs = func(parentName string, isLastAtDepth []bool) {
-		kids := children[parentName]
-		for i, b := range kids {
-			isLast := i == len(kids)-1
-			depth := len(isLastAtDepth)
-
-			prefix := ""
-			for d := 0; d < depth; d++ {
-				if isLastAtDepth[d] {
-					prefix += "   "
-				} else {
-					prefix += "│  "
-				}
-			}
-			if isLast {
-				prefix += "└─ "
-			} else {
-				prefix += "├─ "
-			}
-
-			result = append(result, renderItem{branch: b, treePrefix: prefix, depth: depth})
-
-			next := make([]bool, depth+1)
-			copy(next, isLastAtDepth)
-			next[depth] = isLast
-			dfs(b.Name, next)
-		}
-	}
-
-	dfs("", []bool{})
 	return result
 }
 

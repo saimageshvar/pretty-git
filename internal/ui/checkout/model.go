@@ -211,7 +211,7 @@ func New(
 	di.SetValue(initialDesc)
 
 	sp := spinner.New()
-	sp.Spinner = spinner.Dot
+	sp.Spinner = spinner.MiniDot
 	sp.Style = lipgloss.NewStyle().Bold(true).Foreground(ui.ColorAccent)
 
 	// Auto-advance focus past pre-filled fields
@@ -531,9 +531,7 @@ func (m Model) View() string {
 // ── Shared field renderers ──────────────────────────────────────────────────
 
 func (m Model) renderHeader() string {
-	badge := ui.StyleCountBadge.Render("new branch")
-	return ui.StyleHeader.Render("  ✦ New Branch") + "  " +
-		ui.StyleAccent.Render(m.repoName) + "  " + badge
+	return ui.Header(ui.IconNew, "New Branch", "", m.repoName, "new branch")
 }
 
 func (m Model) renderFieldName() string {
@@ -684,91 +682,41 @@ func (m Model) renderFooter() string {
 			lipgloss.NewStyle().Foreground(ui.ColorParentAhead).Bold(true).Render("creating branch…")
 	}
 
-	dc := lipgloss.NewStyle().Foreground(ui.ColorHeader)
-
 	if m.err != "" {
-		hint := "  " +
-			ui.StyleKeyHint.Render("tab") + dc.Render("/") +
-			ui.StyleKeyHint.Render("shift+tab") + dc.Render(" navigate  ") +
-			ui.StyleKeyHint.Render("enter") + dc.Render(" confirm  ") +
-			ui.StyleKeyHint.Render("esc") + dc.Render(" cancel")
+		hint := "  " + ui.RenderHints(
+			[2]string{"tab/shift+tab", "navigate"},
+			[2]string{"enter", "confirm"},
+			[2]string{"esc", "cancel"},
+		)
 		return "  " + ui.StyleError.Render("✗ "+m.err) + "\n" + hint
 	}
 
 	if m.focused == focusParent {
-		return "  " +
-			ui.StyleKeyHint.Render("↑/↓") + dc.Render(" navigate  ") +
-			ui.StyleKeyHint.Render("enter") + dc.Render(" select  ") +
-			ui.StyleKeyHint.Render("ctrl+d") + dc.Render(" clear  ") +
-			ui.StyleKeyHint.Render("tab") + dc.Render(" next field  ") +
-			ui.StyleKeyHint.Render("esc") + dc.Render(" cancel")
+		return "  " + ui.RenderHints(
+			[2]string{"↑/↓", "navigate"},
+			[2]string{"enter", "select"},
+			[2]string{"ctrl+d", "clear"},
+			[2]string{"tab", "next field"},
+			[2]string{"esc", "cancel"},
+		)
 	}
 
-	return "  " +
-		ui.StyleKeyHint.Render("tab") + dc.Render("/") +
-		ui.StyleKeyHint.Render("shift+tab") + dc.Render(" navigate  ") +
-		ui.StyleKeyHint.Render("enter") + dc.Render(" next/confirm  ") +
-		ui.StyleKeyHint.Render("esc") + dc.Render(" cancel")
+	return "  " + ui.RenderHints(
+		[2]string{"tab/shift+tab", "navigate"},
+		[2]string{"enter", "next/confirm"},
+		[2]string{"esc", "cancel"},
+	)
 }
 
 // ── Tree builder ───────────────────────────────────────────────────────────
 
 // buildPickerItems converts local branches to a DFS-ordered tree list.
 func buildPickerItems(branches []git.Branch) []renderItem {
-	nameToIdx := make(map[string]int)
-	for i, b := range branches {
-		if !b.IsRemote {
-			nameToIdx[b.Name] = i
-		}
+	nodes := ui.BuildBranchTree(branches, "")
+	result := make([]renderItem, 0, len(nodes))
+	for _, n := range nodes {
+		result = append(result, renderItem{branch: n.Branch, treePrefix: n.TreePrefix})
 	}
-
-	children := make(map[string][]git.Branch)
-	for _, b := range branches {
-		if b.IsRemote {
-			continue
-		}
-		if b.Parent != "" {
-			if _, ok := nameToIdx[b.Parent]; ok {
-				children[b.Parent] = append(children[b.Parent], b)
-				continue
-			}
-		}
-		children[""] = append(children[""], b)
-	}
-
-	var result []renderItem
-
-	var dfs func(parentName string, isLastAtDepth []bool)
-	dfs = func(parentName string, isLastAtDepth []bool) {
-		kids := children[parentName]
-		for i, b := range kids {
-			isLast := i == len(kids)-1
-			depth := len(isLastAtDepth)
-
-			prefix := ""
-			for d := 0; d < depth; d++ {
-				if isLastAtDepth[d] {
-					prefix += "   "
-				} else {
-					prefix += "│  "
-				}
-			}
-			if isLast {
-				prefix += "└─ "
-			} else {
-				prefix += "├─ "
-			}
-
-			result = append(result, renderItem{branch: b, treePrefix: prefix})
-
-			next := make([]bool, depth+1)
-			copy(next, isLastAtDepth)
-			next[depth] = isLast
-			dfs(b.Name, next)
-		}
-	}
-
-	dfs("", []bool{})
 	return result
 }
 

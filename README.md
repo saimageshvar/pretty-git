@@ -100,7 +100,9 @@ pgit log          # commits on HEAD
 pgit log main     # commits on any ref
 ```
 
-**Keys:** `↑/↓` navigate · `→/←` open/close detail pane · `f` toggle filters (mine / skip merges) · `q` quit
+Just start typing to filter instantly (matches subject, author, and hash) — a full-history search runs in the background to surface older matches.
+
+**Keys:** type to filter · `↑/↓` navigate · `→/←` open/close detail · `Ctrl+F` toggle filters (mine / skip merges) · `Esc` clear filter / quit
 
 ### pgit merge
 

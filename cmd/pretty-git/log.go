@@ -11,11 +11,11 @@ import (
 	logui "github.com/sai/pretty-git/internal/ui/log"
 )
 
-func runLog() {
+func runLog(args []string) {
 	// Optional ref argument: pgit log [<ref>]
 	ref := "HEAD"
-	if len(os.Args) >= 3 {
-		ref = os.Args[2]
+	if len(args) > 0 {
+		ref = args[0]
 	}
 
 	commits, err := git.ListCommits(ref, 200, git.CommitFilters{})

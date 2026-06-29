@@ -116,18 +116,27 @@ Right pane (open with `→`): full commit message, author email, absolute date, 
 
 ### Keybindings
 
+The log view is fzf-style: every printable key types into an always-on filter, so navigation uses non-typing keys.
+
 | Key | Action |
 |-----|--------|
-| `↑` / `↓` or `k` / `j` | Navigate commits |
+| *type any text* | Filter commits instantly (see Filtering) |
+| `↑` / `↓` | Navigate commits |
 | `PgUp` / `PgDn` or `Ctrl+U` / `Ctrl+D` | Page up / down |
-| `→` or `l` | Open detail pane |
-| `←` or `h` | Close detail pane |
-| `f` | Toggle filter bar |
-| `q` or `Ctrl+C` | Quit |
+| `→` | Open detail pane |
+| `←` | Close detail pane (back to list) |
+| `Ctrl+F` | Toggle the filter bar (My commits / Skip merges) |
+| `Esc` | Clear the filter, or quit if it's already empty |
+| `Ctrl+C` | Quit |
 
-### Filters
+### Filtering
 
-Press `f` to reveal the filter bar. Toggle with Space:
+Start typing to filter. Filtering is two-stage:
+
+1. **Instant** — the loaded commits are narrowed client-side as you type, matching subject, author, short hash, or message body.
+2. **Full history** — after a brief pause a background `git log --grep` runs over the entire history (a "searching history…" loader shows while it's in flight) and merges in older matches beyond the loaded set.
+
+Press `Ctrl+F` to open the boolean filter bar; `←`/`→` move between toggles, `Space` toggles, `Esc` exits:
 
 - **My commits** — show only commits by your git user email
 - **Skip merges** — hide merge commits
@@ -178,6 +187,17 @@ Outputs nothing when not in a git repo or on a detached HEAD.
 ### Shell setup
 
 See [docs/prompt.md](prompt.md) for setup instructions and examples.
+
+---
+
+## Version & help
+
+```bash
+pgit version      # also: pgit --version, pgit -v
+pgit help         # also: pgit --help, pgit -h
+```
+
+`version` prints the build version, commit, and date. `help` (and a bare `pgit`) lists every command.
 
 ---
 

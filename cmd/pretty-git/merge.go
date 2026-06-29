@@ -9,6 +9,7 @@ import (
 	"golang.org/x/term"
 
 	"github.com/sai/pretty-git/internal/git"
+	ui "github.com/sai/pretty-git/internal/ui"
 	branchui "github.com/sai/pretty-git/internal/ui/branch"
 )
 
@@ -46,7 +47,8 @@ func runMerge() {
 	}
 
 	// ── Open branch picker in select mode ──────────────────────────────
-	m := branchui.New(branches, repoName, width, height, branchui.ModeSelect)
+	m := branchui.New(branches, repoName, width, height, branchui.ModeSelect).
+		WithSelectPrompt(currentBranch)
 
 	p := tea.NewProgram(m, tea.WithOutput(os.Stderr))
 	result, err := p.Run()
@@ -83,9 +85,38 @@ func runMerge() {
 	case 0:
 		fmt.Printf("✓ Merged '%s' into '%s'\n", selectedBranch, currentBranch)
 	case 1:
-		// Conflicts — git already printed instructions (git merge --continue, --abort)
-		// Stay silent and let the user follow git's own guidance.
+		// Conflicts — git printed its own diagnostics above; add a styled,
+		// scannable summary of the conflicted files and how to proceed.
+		printConflictSummary(selectedBranch, currentBranch)
 	default:
 		os.Exit(exitCode)
 	}
+}
+
+// printConflictSummary lists the conflicted files and the standard next steps
+// after a merge that stopped on conflicts.
+func printConflictSummary(from, into string) {
+	files := git.ConflictedFiles()
+
+	title := ui.StyleError.Render(fmt.Sprintf("✗ Merge conflict: '%s' → '%s'", from, into))
+	fmt.Fprintln(os.Stderr)
+	fmt.Fprintln(os.Stderr, title)
+
+	if len(files) > 0 {
+		noun := "file"
+		if len(files) != 1 {
+			noun = "files"
+		}
+		fmt.Fprintln(os.Stderr, "  "+ui.StyleDim.Render(fmt.Sprintf("%d %s conflicted:", len(files), noun)))
+		for _, f := range files {
+			fmt.Fprintln(os.Stderr, "    "+ui.StyleWarning.Render("• ")+f)
+		}
+	}
+
+	cont := ui.StyleKeyHint.Render("git merge --continue")
+	abort := ui.StyleKeyHint.Render("git merge --abort")
+	fmt.Fprintln(os.Stderr)
+	fmt.Fprintln(os.Stderr, "  "+ui.StyleDim.Render("resolve, then: ")+cont)
+	fmt.Fprintln(os.Stderr, "  "+ui.StyleDim.Render("or abort with: ")+abort)
+	os.Exit(1)
 }

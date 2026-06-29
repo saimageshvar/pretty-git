@@ -28,8 +28,8 @@ func runList() {
 
 	var sb strings.Builder
 
-	sb.WriteString(ui.StyleHeader.Render("  Branches") + "  " +
-		ui.StyleAccent.Render(repoName) + "\n")
+	badge := fmt.Sprintf("%d branches", len(items))
+	sb.WriteString(ui.Header(ui.IconBranches, "Branches", "", repoName, badge) + "\n")
 	sb.WriteString(ui.StyleDivider.Render(strings.Repeat("─", 80)) + "\n")
 
 	for _, item := range items {
@@ -47,64 +47,11 @@ type treeItem struct {
 }
 
 func buildTreeItems(branches []git.Branch) []treeItem {
-	nameToIdx := make(map[string]int)
-	for i, b := range branches {
-		if !b.IsRemote {
-			nameToIdx[b.Name] = i
-		}
+	nodes := ui.BuildBranchTree(branches, "")
+	result := make([]treeItem, 0, len(nodes))
+	for _, n := range nodes {
+		result = append(result, treeItem{branch: n.Branch, treePrefix: n.TreePrefix, depth: n.Depth})
 	}
-
-	children := make(map[string][]git.Branch)
-	for _, b := range branches {
-		if b.IsRemote {
-			continue
-		}
-		if b.Parent != "" {
-			if _, ok := nameToIdx[b.Parent]; ok {
-				children[b.Parent] = append(children[b.Parent], b)
-				continue
-			}
-		}
-		children[""] = append(children[""], b)
-	}
-
-	var result []treeItem
-
-	var dfs func(parentName string, isLastAtDepth []bool)
-	dfs = func(parentName string, isLastAtDepth []bool) {
-		kids := children[parentName]
-		for i, b := range kids {
-			isLast := i == len(kids)-1
-			depth := len(isLastAtDepth)
-
-			prefix := ""
-			for d := 0; d < depth; d++ {
-				if isLastAtDepth[d] {
-					prefix += "   "
-				} else {
-					prefix += "│  "
-				}
-			}
-			if isLast {
-				prefix += "└─ "
-			} else {
-				prefix += "├─ "
-			}
-
-			result = append(result, treeItem{
-				branch:     b,
-				treePrefix: prefix,
-				depth:      depth,
-			})
-
-			next := make([]bool, depth+1)
-			copy(next, isLastAtDepth)
-			next[depth] = isLast
-			dfs(b.Name, next)
-		}
-	}
-
-	dfs("", []bool{})
 	return result
 }
 
