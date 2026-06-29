@@ -12,9 +12,9 @@
 
 ## Why pgit?
 
-Plain git output is terse. Finding the right branch, reading a stash list, or understanding commit history often means running several commands and mentally assembling the picture.
+Plain git output is terse. Finding the right branch, understanding how branches relate, or reading commit history often means running several commands and mentally assembling the picture.
 
-`pgit` gives you that picture directly — branch relationships, commit details, stash contents — all in one place, navigable with arrow keys.
+`pgit` gives you that picture directly — branch relationships, parent/child trees, commit details — all in one place, navigable with arrow keys.
 
 - **Fewer commands** — one `pgit branch` replaces `git branch`, `git log --oneline`, `git switch`
 - **More context** — see descriptions, parent branches, file diffs, commit stats alongside lists
@@ -42,8 +42,9 @@ Full installation options → [docs/install.md](docs/install.md)
 |---------|-------------|
 | `pgit branch` | Browse and switch branches |
 | `pgit checkout` | Switch branch or create a new one with a wizard |
+| `pgit list` | Print the branch tree (parent/child) to your pager |
 | `pgit log [ref]` | Browse commit history |
-| `pgit stash` | Create, apply, pop, or drop stashes |
+| `pgit merge` | Pick a branch and merge it into the current one |
 | `pgit prompt` | Output compact git context for your shell prompt |
 
 ### pgit branch
@@ -72,6 +73,24 @@ pgit checkout -b feature/auth        # create wizard — prompts for parent & de
 pgit checkout -b feature/auth -p main -d "OAuth login flow"  # create without TUI
 ```
 
+### pgit list
+
+Print the full parent/child branch tree to your pager — a static, scannable overview of how your branches relate.
+
+```bash
+pgit list
+```
+
+```
+  Branches  pretty-git
+────────────────────────────────────────
+★ main
+├─ feature/auth        add OAuth login flow   ↑2
+└─ chore/deps          bump dependencies      ✓ merged
+```
+
+The current branch is marked with ★. Each branch shows its description and parent status (`✓ merged`, `↑N` ahead, or `↑N ↓M` diverged). Output is piped through `less -FR` (respects `$PAGER`).
+
 ### pgit log
 
 Browse up to 200 commits with an inline detail pane.
@@ -83,22 +102,15 @@ pgit log main     # commits on any ref
 
 **Keys:** `↑/↓` navigate · `→/←` open/close detail pane · `f` toggle filters (mine / skip merges) · `q` quit
 
-### pgit stash
+### pgit merge
 
-Full stash workflow from one command.
+Pick a branch from the interactive list and merge it into your current branch.
 
 ```bash
-pgit stash                      # wizard — choose what to stash, add a message
-pgit stash apply                # browse stashes, apply one
-pgit stash pop                  # browse stashes, pop one (with confirmation)
-pgit stash drop                 # browse stashes, drop one (with confirmation)
-
-# Quick stash (no TUI):
-pgit stash "saving work"        # stash everything with a message
-pgit stash --staged "UI tweak"  # staged changes only
-pgit stash --unstaged "WIP"     # unstaged changes only
-pgit stash --custom "partial" -- src/auth.go src/session.go  # specific files
+pgit merge        # choose a branch to merge into the current one
 ```
+
+Uses the same branch picker as `pgit branch`. On success you'll see `✓ Merged 'X' into 'Y'`; on conflict, `pgit` steps aside and lets git's own guidance (`git merge --continue` / `--abort`) take over.
 
 ### pgit prompt
 

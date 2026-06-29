@@ -134,6 +134,27 @@ Press `f` to reveal the filter bar. Toggle with Space:
 
 ---
 
+## pgit merge
+
+Merge another branch into your current branch.
+
+```bash
+pgit merge
+```
+
+### What you see
+
+The same interactive branch picker as `pgit branch`, in select mode. Choose a branch and press `Enter` to merge it into the branch you're currently on. Press `Esc` / `q` to cancel without merging.
+
+### Behaviour
+
+- Pre-flight checks abort with a message if you're not in a repo / on a detached HEAD, or if there are no other local branches to merge.
+- Runs `git merge <selected>` with git's output passed straight through.
+- **Success:** prints `✓ Merged '<branch>' into '<current>'`.
+- **Conflicts:** `pgit` stays silent and lets git's own instructions (`git merge --continue`, `git merge --abort`) guide you.
+
+---
+
 ## pgit prompt
 
 Print compact git context for embedding in your shell prompt.
