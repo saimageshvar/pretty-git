@@ -1,2 +1,5 @@
 bin/
 .worktrees/
+
+# Superpowers brainstorm artifacts (local only)
+.superpowers/
