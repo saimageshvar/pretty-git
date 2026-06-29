@@ -54,8 +54,6 @@ This metadata powers the branch tree (`pgit list`), the split-pane detail view, 
 - `merge` reuses the branch picker in select mode (`branchui.ModeSelect`), then runs `git merge <selected>` into the current branch with passthrough output — git's own conflict guidance is left intact.
 - `list` prints the parent/child branch tree (built in `cmd/pretty-git/list.go`) through `$PAGER` (default `less -FR`); the interactive `branch` browser shows the same data in a split pane.
 
-> ⚠️ A dead `internal/ui/stash/` package remains from the removed `stash` command — remove it when you next touch that area.
-
 ## Conventions
 
 - **Go**, module path `github.com/sai/pretty-git` (note: `sai`, not `saimageshvar`), Go 1.24.
