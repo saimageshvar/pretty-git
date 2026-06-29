@@ -80,17 +80,22 @@ func runCheckoutCreate(args []string) {
 		initialParent = git.CurrentBranch()
 	}
 
-	// ── All three provided via flags: create directly without TUI ──────────
-	if branchName != "" && parent != "" && desc != "" {
-		if err := git.CreateBranch(branchName); err != nil {
+	// ── Name + parent provided: create directly without TUI ─────────────────
+	// The branch is created FROM the parent, so the recorded parent always
+	// matches the real fork point. Description is optional. This is the path
+	// scripts and agents use.
+	if branchName != "" && parent != "" {
+		if err := git.CreateBranch(branchName, parent); err != nil {
 			fmt.Fprintf(os.Stderr, "pgit: %v\n", err)
 			os.Exit(1)
 		}
 		if err := git.SetParent(branchName, parent); err != nil {
 			fmt.Fprintf(os.Stderr, "pgit: warning: could not set parent: %v\n", err)
 		}
-		if err := git.SetDescription(branchName, desc); err != nil {
-			fmt.Fprintf(os.Stderr, "pgit: warning: could not set description: %v\n", err)
+		if desc != "" {
+			if err := git.SetDescription(branchName, desc); err != nil {
+				fmt.Fprintf(os.Stderr, "pgit: warning: could not set description: %v\n", err)
+			}
 		}
 		printCreated(branchName, parent, desc)
 		return

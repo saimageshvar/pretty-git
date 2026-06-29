@@ -346,9 +346,15 @@ func relTime(ref string, _ bool) (string, error) {
 	return strings.TrimSpace(out), nil
 }
 
-// CreateBranch creates a new local branch from HEAD using `git checkout -b <name>`.
-func CreateBranch(name string) error {
-	cmd := exec.Command("git", "checkout", "-b", name)
+// CreateBranch creates a new local branch and switches to it. If base is
+// non-empty the branch starts from that ref (`git checkout -b <name> <base>`);
+// otherwise it starts from current HEAD.
+func CreateBranch(name, base string) error {
+	args := []string{"checkout", "-b", name}
+	if base != "" {
+		args = append(args, base)
+	}
+	cmd := exec.Command("git", args...)
 	out, err := cmd.CombinedOutput()
 	if err != nil {
 		msg := strings.TrimSpace(string(out))

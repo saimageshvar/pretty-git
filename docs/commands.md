@@ -52,8 +52,8 @@ pgit checkout                            # same as pgit branch
 pgit checkout <name>                     # switch if branch exists; open create form if not
 pgit checkout -b                         # open create wizard on current branch
 pgit checkout -b <name>                  # create wizard pre-filled with name
-pgit checkout -b <name> -p <parent>      # pre-fill parent too
-pgit checkout -b <name> -p <parent> -d <desc>  # create directly, no TUI
+pgit checkout -b <name> -p <parent>      # create off <parent>, no TUI
+pgit checkout -b <name> -p <parent> -d <desc>  # …with a description, no TUI
 ```
 
 ### Create wizard
@@ -71,10 +71,14 @@ Tab / Shift+Tab moves between fields. Enter on the last field creates the branch
 | Flag | Description |
 |------|-------------|
 | `-b` | Create mode — open the create wizard |
-| `-p <branch>` | Set the parent branch |
+| `-p <branch>` | Parent branch — the new branch is **created from** it and records it as its parent |
 | `-d <desc>` | Set the branch description |
 
-When all three of `-b`, `-p`, and `-d` are provided the branch is created immediately without opening a TUI.
+The new branch always starts from its parent (or the current branch when no `-p` is given), so the recorded parent matches the real fork point.
+
+When a name **and** a parent are given (`-b <name> -p <parent>`), the branch is created immediately without opening a TUI — description is optional. This is the path scripts and agents should use.
+
+Run `pgit checkout --help` for the full command reference. Every command supports `-h`/`--help`.
 
 ---
 

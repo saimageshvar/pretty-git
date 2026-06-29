@@ -32,6 +32,15 @@ func main() {
 		return
 	}
 
+	// Per-command help: `pgit <command> -h|--help`.
+	switch os.Args[1] {
+	case "branch", "checkout", "log", "merge", "list", "prompt":
+		if wantsHelp(os.Args[2:]) {
+			fmt.Fprint(os.Stdout, commandHelp(os.Args[1]))
+			return
+		}
+	}
+
 	runWithUpdate := func(command string, run func()) {
 		update.MaybeNotifyAndUpdate(context.Background(), command, version)
 		run()
@@ -70,7 +79,19 @@ func usage() string {
 		"  prompt                    print git context for your shell prompt\n" +
 		"\n" +
 		"  -v, --version             print version information\n" +
-		"  -h, --help                show this help\n"
+		"  -h, --help                show this help\n" +
+		"\n" +
+		"Run 'pgit <command> --help' for details on a command.\n"
+}
+
+// wantsHelp reports whether a -h/--help flag appears in the command's args.
+func wantsHelp(args []string) bool {
+	for _, a := range args {
+		if a == "-h" || a == "--help" {
+			return true
+		}
+	}
+	return false
 }
 
 // printVersion writes the build version, commit, and date to stdout.

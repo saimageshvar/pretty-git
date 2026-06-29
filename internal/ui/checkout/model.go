@@ -482,7 +482,9 @@ func (m *Model) clampPickerScroll() {
 
 func doCreateBranch(result Result) tea.Cmd {
 	return func() tea.Msg {
-		if err := git.CreateBranch(result.Name); err != nil {
+		// Create from the chosen parent so the recorded parent matches the
+		// real fork point. Empty parent → branch from current HEAD.
+		if err := git.CreateBranch(result.Name, result.Parent); err != nil {
 			return createDoneMsg{err: err, result: result}
 		}
 		if result.Parent != "" {

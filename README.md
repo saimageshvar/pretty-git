@@ -70,8 +70,11 @@ Same as `pgit branch` when run alone. Pass a name to switch directly or trigger 
 pgit checkout                        # interactive branch browser
 pgit checkout feature/auth           # switch (or open create form if it doesn't exist)
 pgit checkout -b feature/auth        # create wizard — prompts for parent & description
-pgit checkout -b feature/auth -p main -d "OAuth login flow"  # create without TUI
+pgit checkout -b feature/auth -p main              # create off main, no TUI
+pgit checkout -b feature/auth -p main -d "OAuth login flow"  # …with a description
 ```
+
+The new branch is created **from its parent** (or the current branch when no `-p` is given), so the recorded parent always matches where the branch actually forked from. Passing a name and a parent creates the branch directly, without the TUI — handy for scripts and agents.
 
 ### pgit list
 
