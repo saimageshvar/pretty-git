@@ -11,7 +11,7 @@ import (
 	cleanupui "github.com/sai/pretty-git/internal/ui/cleanup"
 )
 
-func runClean() {
+func runBulkDelete() {
 	if git.CurrentBranch() == "" {
 		fmt.Fprintln(os.Stderr, "pgit: not a git repository or detached HEAD")
 		os.Exit(1)
@@ -32,7 +32,7 @@ func runClean() {
 		}
 	}
 	if !hasCandidate {
-		fmt.Fprintln(os.Stderr, "pgit: nothing to clean — no merged branches")
+		fmt.Fprintln(os.Stderr, "pgit: nothing to delete — no merged branches")
 		os.Exit(0)
 	}
 

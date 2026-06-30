@@ -320,7 +320,7 @@ func (m Model) View() string {
 	}
 
 	var sb strings.Builder
-	sb.WriteString(ui.Header("⌫", "Cleanup merged", "", m.repoName,
+	sb.WriteString(ui.Header("⌫", "Bulk Delete", "", m.repoName,
 		fmt.Sprintf("%d selected", len(m.selectedNames()))) + "\n")
 	sb.WriteString(ui.StyleDivider.Render(strings.Repeat("─", m.width)) + "\n")
 
@@ -330,7 +330,7 @@ func (m Model) View() string {
 	}
 
 	if len(m.rows) == 0 {
-		sb.WriteString("  " + ui.StyleDim.Render("nothing to clean — no merged branches") + "\n")
+		sb.WriteString("  " + ui.StyleDim.Render("nothing to delete — no merged branches") + "\n")
 		sb.WriteString(ui.StyleDivider.Render(strings.Repeat("─", m.width)) + "\n")
 		sb.WriteString("  " + ui.RenderHints([2]string{"esc", "quit"}))
 		return sb.String()

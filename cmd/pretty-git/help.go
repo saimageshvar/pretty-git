@@ -20,7 +20,7 @@ Keys:
   enter       switch to the selected branch
   ctrl+e      edit the branch's parent and description
   ctrl+x      delete the selected branch (shift+D to force unmerged)
-  ctrl+k      open the cleanup sweep (delete merged branches)
+  ctrl+k      bulk-delete merged branches
   esc         clear the filter, or quit if empty
   ctrl+c      quit
 
@@ -65,11 +65,11 @@ A static, scannable tree of all local branches with descriptions and
 vs-parent status (✓ merged, ↑N ahead, ↑N ↓M diverged). The current branch
 is marked with ● HEAD. Output is piped through $PAGER (default: less -FR).
 `
-	case "clean":
-		return `pgit clean — delete merged branches
+	case "bulk-delete":
+		return `pgit bulk-delete — delete merged branches
 
 Usage:
-  pgit clean                   open the multi-select cleanup sweep
+  pgit bulk-delete             open the multi-select bulk delete
 
 Branches fully merged into their pgit-parent are pre-checked; unmerged
 branches require shift+D to force-include. Deleting a branch reparents its

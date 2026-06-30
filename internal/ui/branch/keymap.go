@@ -71,7 +71,7 @@ func defaultKeyMap(mode PickerMode) keyMap {
 		),
 		Cleanup: key.NewBinding(
 			key.WithKeys("ctrl+k"),
-			key.WithHelp("ctrl+k", "cleanup"),
+			key.WithHelp("ctrl+k", "bulk delete"),
 		),
 		EscBack: key.NewBinding(
 			key.WithKeys("esc"),
