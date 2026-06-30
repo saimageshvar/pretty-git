@@ -39,7 +39,12 @@ func ReparentPlan(branches []Branch, deleted []string) map[string]string {
 		parentOf[b.Name] = b.Parent
 	}
 	resolve := func(p string) string {
+		seen := make(map[string]bool)
 		for p != "" && del[p] {
+			if seen[p] {
+				return "" // cycle → treat as root
+			}
+			seen[p] = true
 			p = parentOf[p]
 		}
 		return p

@@ -3,7 +3,6 @@ package git
 import (
 	"os"
 	"os/exec"
-	"path/filepath"
 	"reflect"
 	"testing"
 )
@@ -74,6 +73,18 @@ func TestReparentPlan(t *testing.T) {
 	if !reflect.DeepEqual(got, want) {
 		t.Errorf("delete a+a1: ReparentPlan = %v, want %v", got, want)
 	}
+
+	// A self-referencing parent that is itself deleted must not hang; the
+	// surviving child resolves to root ("").
+	cyclic := []Branch{
+		{Name: "x", Parent: "x"},
+		{Name: "y", Parent: "x"},
+	}
+	got = ReparentPlan(cyclic, []string{"x"})
+	want = map[string]string{"y": ""}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("delete cyclic x: ReparentPlan = %v, want %v", got, want)
+	}
 }
 
 // initRepo creates a throwaway git repo in a temp dir, chdirs into it, and
@@ -99,15 +110,12 @@ func initRepo(t *testing.T) {
 	runGit("config", "user.email", "t@t.test")
 	runGit("config", "user.name", "T")
 	runGit("commit", "-q", "--allow-empty", "-m", "root")
-	if err := os.WriteFile(filepath.Join(dir, ".gitkeep"), []byte("x"), 0o644); err != nil {
-		t.Fatal(err)
-	}
 }
 
 func TestDeleteBranchAndReparent(t *testing.T) {
 	initRepo(t)
 
-	// main -> a -> a1, a2
+	// main -> a -> a1
 	if err := CreateBranch("a", "main"); err != nil {
 		t.Fatal(err)
 	}
