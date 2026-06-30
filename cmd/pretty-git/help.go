@@ -63,6 +63,25 @@ A static, scannable tree of all local branches with descriptions and
 vs-parent status (✓ merged, ↑N ahead, ↑N ↓M diverged). The current branch
 is marked with ● HEAD. Output is piped through $PAGER (default: less -FR).
 `
+	case "clean":
+		return `pgit clean — delete merged branches
+
+Usage:
+  pgit clean                   open the multi-select cleanup sweep
+
+Branches fully merged into their pgit-parent are pre-checked; unmerged
+branches require shift+D to force-include. Deleting a branch reparents its
+children to its parent (grandparent), keeping the tree intact. Also reachable
+via ctrl+k in pgit branch.
+
+Keys:
+  ↑ / ↓       navigate
+  space       toggle the highlighted row
+  a           toggle all merged rows
+  shift+D     force-include an unmerged row
+  enter       delete the checked set
+  esc         cancel / quit
+`
 	case "log":
 		return `pgit log — browse commit history
 
