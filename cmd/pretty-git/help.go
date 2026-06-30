@@ -71,8 +71,7 @@ Usage:
 
 Branches fully merged into their pgit-parent are pre-checked; unmerged
 branches require shift+D to force-include. Deleting a branch reparents its
-children to its parent (grandparent), keeping the tree intact. Also reachable
-via ctrl+k in pgit branch.
+children to its parent (grandparent), keeping the tree intact.
 
 Keys:
   ↑ / ↓       navigate
