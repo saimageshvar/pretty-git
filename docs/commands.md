@@ -25,6 +25,8 @@ The detail pane shows:
 | `↑` / `↓` | Navigate list |
 | `Enter` | Switch to selected branch |
 | `Ctrl+E` | Edit description and parent branch |
+| `Ctrl+X` | Delete the selected branch (reparents its children; unmerged needs `Shift+D` to force) |
+| `Ctrl+K` | Open the cleanup sweep (bulk-delete merged branches) |
 | `Esc` | Clear filter / quit |
 | `Ctrl+C` | Force quit |
 
@@ -99,6 +101,35 @@ A tree view of all local branches showing:
 - **Parent status** — `✓ merged`, `↑N` ahead, or `↑N ↓M` diverged
 
 Output is piped through `less -FR` (respects `$PAGER` if set).
+
+---
+
+## pgit clean
+
+Bulk-delete branches that are fully merged into their `pgit-parent`.
+
+```bash
+pgit clean
+```
+
+Opens a multi-select sweep with merged branches pre-checked. Unmerged branches
+are shown but require `Shift+D` to include (force). Deleting a branch reparents
+any children to its parent (grandparent), keeping the tree intact. The same
+screen is reachable via `Ctrl+K` in `pgit branch`. Prints
+`✓ deleted N · reparented M children to <target>` on completion (the
+`to <target>` part only appears when there is a single reparent destination), or
+`nothing to clean` when there are no merged branches.
+
+### Keybindings
+
+| Key | Action |
+|-----|--------|
+| `↑` / `↓` | Navigate |
+| `Space` | Toggle the highlighted row |
+| `a` | Toggle all merged rows |
+| `Shift+D` | Force-include an unmerged row |
+| `Enter` | Confirm → delete the checked set |
+| `Esc` | Back from confirm / quit |
 
 ---
 
@@ -201,7 +232,7 @@ pgit version      # also: pgit --version, pgit -v
 pgit help         # also: pgit --help, pgit -h
 ```
 
-`version` prints the build version, commit, and date. `help` (and a bare `pgit`) lists every command.
+`version` prints the build version, commit, and date. `help` (and a bare `pgit`) lists every command: `branch`, `checkout`, `log`, `merge`, `list`, `clean`, `prompt`.
 
 ---
 
