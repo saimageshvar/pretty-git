@@ -76,6 +76,10 @@ func matchSpan(text, query string) (start, end int, ok bool) {
 // match of query emphasised (bold + key-hint colour). Inherits base so the
 // highlight survives a selected-row background. Returns base.Render(text) when
 // there is no match.
+//
+// NOTE: do not pass a base with a fixed Width — the style is applied per segment
+// (pre/match/suffix), so a Width would pad EACH segment and triple the visible
+// width on a match. Pre-pad the text or apply Width to the returned string instead.
 func HighlightMatch(text, query string, base lipgloss.Style) string {
 	s, e, ok := matchSpan(text, query)
 	if !ok {

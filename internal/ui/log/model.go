@@ -735,7 +735,8 @@ func (m Model) renderListRow(idx, lw int) string {
 	}
 
 	hashS    := lipgloss.NewStyle().Foreground(ui.ColorHash).Width(colHash).Render(hashText)
-	subjectS := ui.HighlightMatch(subjectText, m.filterInput.Value(), lipgloss.NewStyle().Width(sw))
+	subjectS := lipgloss.NewStyle().Width(sw).Render(
+		ui.HighlightMatch(subjectText, m.filterInput.Value(), lipgloss.NewStyle()))
 	authorS  := lipgloss.NewStyle().Foreground(ui.ColorDesc).Width(colAuthor).Render(authorText)
 	timeS    := ui.StyleRelTime.Width(colTime).Render(timeText)
 

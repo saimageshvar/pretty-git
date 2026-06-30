@@ -1087,7 +1087,7 @@ func renderRow(item renderItem, isSelected bool, termWidth int, query string) st
 		markerS := lipgloss.NewStyle().Background(bg).Bold(true).Foreground(ui.ColorAccent).Render(markerChar)
 		prefixS := lipgloss.NewStyle().Background(bg).Foreground(ui.ColorDim).Render(item.treePrefix)
 		nameS   := ui.HighlightMatch(nameText, query,
-			lipgloss.NewStyle().Background(bg).Bold(true).Foreground(ui.ColorCursorFg).Width(nameW))
+			lipgloss.NewStyle().Background(bg).Bold(true).Foreground(ui.ColorCursorFg))
 		statusS := statusStyle.Background(bg).Width(colStatus).Render(statusText)
 		descS   := lipgloss.NewStyle().Background(bg).Foreground(ui.ColorDesc).Italic(true).Width(dw).Render(descText)
 		leftPad := lipgloss.NewStyle().Background(bg).Render("  ")
@@ -1103,13 +1103,13 @@ func renderRow(item renderItem, isSelected bool, termWidth int, query string) st
 	var markerS, nameS string
 	if b.IsCurrent {
 		markerS = ui.StyleCurrentBranch.Render(markerChar)
-		nameS = ui.HighlightMatch(nameText, query, ui.StyleCurrentBranch.Width(nameW))
+		nameS = ui.HighlightMatch(nameText, query, ui.StyleCurrentBranch)
 	} else if b.IsRemote {
 		markerS = " "
-		nameS = ui.HighlightMatch(nameText, query, ui.StyleRemoteName.Width(nameW))
+		nameS = ui.HighlightMatch(nameText, query, ui.StyleRemoteName)
 	} else {
 		markerS = " "
-		nameS = ui.HighlightMatch(nameText, query, lipgloss.NewStyle().Width(nameW))
+		nameS = ui.HighlightMatch(nameText, query, lipgloss.NewStyle())
 	}
 
 	statusS := statusStyle.Width(colStatus).Render(statusText)
