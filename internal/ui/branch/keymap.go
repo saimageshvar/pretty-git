@@ -30,6 +30,8 @@ type keyMap struct {
 	PageDown key.Binding
 	Switch   key.Binding
 	Edit     key.Binding
+	Delete   key.Binding // ctrl+x: delete highlighted branch
+	Cleanup  key.Binding // ctrl+k: open cleanup sweep
 	EscBack  key.Binding // esc: clear filter if active, else quit
 	Quit     key.Binding // ctrl+c: force quit
 
@@ -63,6 +65,14 @@ func defaultKeyMap(mode PickerMode) keyMap {
 			key.WithKeys("ctrl+e"),
 			key.WithHelp("ctrl+e", "edit"),
 		),
+		Delete: key.NewBinding(
+			key.WithKeys("ctrl+x"),
+			key.WithHelp("ctrl+x", "delete"),
+		),
+		Cleanup: key.NewBinding(
+			key.WithKeys("ctrl+k"),
+			key.WithHelp("ctrl+k", "cleanup"),
+		),
 		EscBack: key.NewBinding(
 			key.WithKeys("esc"),
 			key.WithHelp("esc", "clear/quit"),
@@ -80,7 +90,7 @@ func (k keyMap) ShortHelp() []key.Binding {
 	if k.mode == ModeSelect {
 		return []key.Binding{k.Up, k.Down, k.Switch, k.EscBack}
 	}
-	return []key.Binding{k.Up, k.Down, k.Switch, k.Edit, k.EscBack}
+	return []key.Binding{k.Up, k.Down, k.Switch, k.Edit, k.Delete, k.Cleanup, k.EscBack}
 }
 
 // FullHelp implements help.KeyMap — not used, but required by the interface.

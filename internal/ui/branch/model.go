@@ -12,6 +12,7 @@ import (
 	"github.com/charmbracelet/lipgloss"
 	"github.com/sai/pretty-git/internal/git"
 	ui "github.com/sai/pretty-git/internal/ui"
+	cleanupui "github.com/sai/pretty-git/internal/ui/cleanup"
 )
 
 // ── Column widths ──────────────────────────────────────────────────────────
@@ -81,6 +82,16 @@ type Model struct {
 	editDescInput     textinput.Model
 	editSaving        bool
 
+	// single-delete overlay (Ctrl+X)
+	deleting    bool
+	delTarget   git.Branch
+	delChildren []string
+	delBusy     bool
+
+	// cleanup sub-mode (Ctrl+K)
+	cleaning bool
+	cleanup  cleanupui.Model
+
 	spinner spinner.Model
 	mode    PickerMode // controls Enter behavior: ModeSwitch or ModeSelect
 	// selectTarget, when set in ModeSelect, names the branch the selection acts
@@ -107,6 +118,16 @@ type editSavedMsg struct {
 	desc   string // "" = cleared
 	ahead  int
 	behind int
+}
+
+type deletedMsg struct {
+	err  error
+	name string
+}
+
+type reloadedMsg struct {
+	branches []git.Branch
+	err      error
 }
 
 func New(branches []git.Branch, repoName string, termWidth, termHeight int, modes ...PickerMode) Model {
@@ -213,6 +234,27 @@ func (m Model) Init() tea.Cmd {
 // ── Update ─────────────────────────────────────────────────────────────────
 
 func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
+	// While the nested cleanup sweep is active, forward every message to it.
+	// The nested model's async commands (deleteDoneMsg) and spinner ticks are
+	// delivered to this top-level program, not to the child — so we must forward
+	// all messages, not just key presses.
+	if m.cleaning {
+		if ws, ok := msg.(tea.WindowSizeMsg); ok {
+			m.width = ws.Width // keep our own width current for when we return
+		}
+		updated, cmd := m.cleanup.Update(msg)
+		m.cleanup = updated.(cleanupui.Model)
+		if m.cleanup.Finished() {
+			m.cleaning = false
+			// A non-empty result means branches were deleted -> reload the tree.
+			if m.cleanup.Result() != "" {
+				return m, tea.Batch(reloadBranches(), m.spinner.Tick)
+			}
+			return m, m.spinner.Tick // restart our own spinner loop
+		}
+		return m, cmd
+	}
+
 	switch msg := msg.(type) {
 
 	case spinner.TickMsg:
@@ -272,9 +314,48 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.closeEditForm()
 		return m, m.filterInput.Focus()
 
+	case deletedMsg:
+		m.delBusy = false
+		m.deleting = false
+		if msg.err != nil {
+			m.err = msg.err.Error()
+			return m, nil
+		}
+		return m, reloadBranches()
+
+	case reloadedMsg:
+		if msg.err != nil {
+			m.err = msg.err.Error()
+			return m, nil
+		}
+		local, remote := 0, 0
+		for _, b := range msg.branches {
+			if b.IsRemote {
+				remote++
+			} else {
+				local++
+			}
+		}
+		m.branches = msg.branches
+		m.localCount, m.remoteCount = local, remote
+		m.treeItems = buildRenderItems(msg.branches)
+		m.filtered = m.treeItems
+		m.applyFilter()
+		if m.cursor >= len(m.filtered) {
+			m.cursor = len(m.filtered) - 1
+		}
+		if m.cursor < 0 {
+			m.cursor = 0
+		}
+		m.clampScroll()
+		return m, nil
+
 	case tea.KeyMsg:
 		if m.editing {
 			return m.updateEdit(msg)
+		}
+		if m.deleting {
+			return m.updateDelete(msg)
 		}
 		return m.updateKeys(msg)
 	}
@@ -373,6 +454,34 @@ func (m Model) updateKeys(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 			}
 		}
 		return m, doSwitch(name)
+
+	case key.Matches(msg, m.keys.Delete):
+		if m.mode == ModeSelect || len(m.filtered) == 0 {
+			return m, nil
+		}
+		b := m.filtered[m.cursor].branch
+		if b.IsRemote {
+			return m, nil
+		}
+		if b.IsCurrent {
+			m.err = "can't delete the current branch"
+			return m, nil
+		}
+		m.deleting = true
+		m.delTarget = b
+		m.delChildren = git.Children(m.branches, b.Name)
+		m.delBusy = false
+		m.err = ""
+		return m, nil
+
+	case key.Matches(msg, m.keys.Cleanup):
+		if m.mode == ModeSelect {
+			return m, nil
+		}
+		m.cleaning = true
+		m.cleanup = cleanupui.New(m.branches, m.repoName, m.width, 0) // nested (not Standalone)
+		m.err = ""
+		return m, m.cleanup.Init()
 	}
 
 	// All other keys (letters, numbers, symbols, backspace, etc.) go to the filter input.
@@ -380,6 +489,49 @@ func (m Model) updateKeys(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 	m.filterInput, cmd = m.filterInput.Update(msg)
 	m.applyFilter()
 	return m, cmd
+}
+
+// ── Delete overlay ─────────────────────────────────────────────────────────
+
+func (m Model) updateDelete(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
+	if m.delBusy {
+		return m, nil
+	}
+	merged := git.MergedIntoParent(m.delTarget)
+	switch msg.String() {
+	case "esc", "ctrl+c":
+		m.deleting = false
+		return m, nil
+	case "enter":
+		if !merged {
+			return m, nil // unmerged: plain enter is inert; require shift+D
+		}
+		m.delBusy = true
+		return m, doDelete(m.delTarget, m.branches, false)
+	case "D": // shift+D — force
+		m.delBusy = true
+		return m, doDelete(m.delTarget, m.branches, true)
+	}
+	return m, nil
+}
+
+func doDelete(target git.Branch, all []git.Branch, force bool) tea.Cmd {
+	return func() tea.Msg {
+		if err := git.DeleteBranch(target.Name, force); err != nil {
+			return deletedMsg{err: err, name: target.Name}
+		}
+		git.PurgeMetadata(target.Name)
+		plan := git.ReparentPlan(all, []string{target.Name})
+		_ = git.ApplyReparent(plan)
+		return deletedMsg{name: target.Name}
+	}
+}
+
+func reloadBranches() tea.Cmd {
+	return func() tea.Msg {
+		bs, err := git.ListLocalBranches()
+		return reloadedMsg{branches: bs, err: err}
+	}
 }
 
 // ── Edit form ──────────────────────────────────────────────────────────────
@@ -793,6 +945,14 @@ func (m Model) View() string {
 		return m.viewEditForm()
 	}
 
+	if m.deleting {
+		return m.viewDelete()
+	}
+
+	if m.cleaning {
+		return m.cleanup.View()
+	}
+
 	var sb strings.Builder
 
 	// Header — merge-selection mode gets a distinct title + prompt so it's
@@ -847,6 +1007,51 @@ func (m Model) viewEditForm() string {
 	sb.WriteString(ui.StyleDivider.Render(strings.Repeat("─", m.width)) + "\n")
 	sb.WriteString(m.editFooter())
 
+	return sb.String()
+}
+
+// viewDelete renders the single-branch delete confirmation overlay.
+func (m Model) viewDelete() string {
+	var sb strings.Builder
+	b := m.delTarget
+	merged := git.MergedIntoParent(b)
+
+	sb.WriteString(ui.Header(ui.IconBranches, "Branches", "", m.repoName, "delete") + "\n")
+	sb.WriteString(ui.StyleDivider.Render(strings.Repeat("─", m.width)) + "\n")
+
+	if merged {
+		sb.WriteString("  " + ui.StyleWarning.Render("Delete branch") + "  " +
+			lipgloss.NewStyle().Foreground(ui.ColorAccent).Bold(true).Render(b.Name) + "  " +
+			lipgloss.NewStyle().Foreground(ui.ColorParentMerged).Render("✓ merged into "+b.Parent) + "\n")
+	} else {
+		sb.WriteString("  " + ui.StyleError.Render("Delete branch") + "  " +
+			lipgloss.NewStyle().Foreground(ui.ColorAccent).Bold(true).Render(b.Name) + "  " +
+			lipgloss.NewStyle().Foreground(ui.ColorParentDiverged).Render(
+				fmt.Sprintf("⚠ unmerged — %d commits not in parent", b.ParentAhead)) + "\n")
+	}
+
+	if len(m.delChildren) > 0 {
+		target := b.Parent
+		if target == "" {
+			target = "root"
+		}
+		sb.WriteString("  " + ui.StyleDim.Render(fmt.Sprintf("↪ %d child(ren) will reparent to: ", len(m.delChildren))) +
+			lipgloss.NewStyle().Foreground(ui.ColorAccent).Render(target) + "\n")
+		sb.WriteString("    " + ui.StyleDim.Render(strings.Join(m.delChildren, ", ")) + "\n")
+	}
+
+	sb.WriteString(ui.StyleDivider.Render(strings.Repeat("─", m.width)) + "\n")
+	if m.delBusy {
+		sb.WriteString("  " + m.spinner.View() + " " +
+			lipgloss.NewStyle().Foreground(ui.ColorParentAhead).Bold(true).Render("deleting…"))
+		return sb.String()
+	}
+	if merged {
+		sb.WriteString("  " + ui.RenderHints([2]string{"enter", "delete"}, [2]string{"esc", "cancel"}))
+	} else {
+		sb.WriteString("  " + ui.StyleDim.Render("enter (blocked)") + "   " +
+			ui.RenderHints([2]string{"shift+D", "force-delete (data loss)"}, [2]string{"esc", "cancel"}))
+	}
 	return sb.String()
 }
 
