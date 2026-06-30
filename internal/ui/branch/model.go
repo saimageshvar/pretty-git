@@ -757,7 +757,7 @@ func (m Model) renderSplitBody(lw, dw int) string {
 
 	var rows []string
 	for i := m.offset; i < end; i++ {
-		listRow := renderRow(m.filtered[i], i == m.cursor, lw)
+		listRow := renderRow(m.filtered[i], i == m.cursor, lw, m.filterInput.Value())
 		// Normalize to exactly lw visible chars so the │ divider stays aligned
 		// regardless of how long the RelTime string is.
 		if vis := lipgloss.Width(listRow); vis < lw {
@@ -976,7 +976,7 @@ func (m Model) editFooter() string {
 
 
 func (m Model) footer() string {
-	filterPrompt := "  " + ui.StyleDim.Render("filter: ") + m.filterInput.View()
+	filterPrompt := ui.FilterPill(m.filterInput.View(), len(m.filtered), len(m.treeItems))
 	hints := "  " + m.help.ShortHelpView(m.keys.ShortHelp())
 
 	switch {
@@ -1057,7 +1057,7 @@ func parentStatusText(b git.Branch) (text string, style lipgloss.Style) {
 	}
 }
 
-func renderRow(item renderItem, isSelected bool, termWidth int) string {
+func renderRow(item renderItem, isSelected bool, termWidth int, query string) string {
 	b := item.branch
 
 	_, dw := columnWidths(termWidth)
@@ -1086,7 +1086,8 @@ func renderRow(item renderItem, isSelected bool, termWidth int) string {
 		bgSep   := lipgloss.NewStyle().Background(bg).Render(sep)
 		markerS := lipgloss.NewStyle().Background(bg).Bold(true).Foreground(ui.ColorAccent).Render(markerChar)
 		prefixS := lipgloss.NewStyle().Background(bg).Foreground(ui.ColorDim).Render(item.treePrefix)
-		nameS   := lipgloss.NewStyle().Background(bg).Bold(true).Foreground(ui.ColorCursorFg).Width(nameW).Render(nameText)
+		nameS   := ui.HighlightMatch(nameText, query,
+			lipgloss.NewStyle().Background(bg).Bold(true).Foreground(ui.ColorCursorFg).Width(nameW))
 		statusS := statusStyle.Background(bg).Width(colStatus).Render(statusText)
 		descS   := lipgloss.NewStyle().Background(bg).Foreground(ui.ColorDesc).Italic(true).Width(dw).Render(descText)
 		leftPad := lipgloss.NewStyle().Background(bg).Render("  ")
@@ -1102,13 +1103,13 @@ func renderRow(item renderItem, isSelected bool, termWidth int) string {
 	var markerS, nameS string
 	if b.IsCurrent {
 		markerS = ui.StyleCurrentBranch.Render(markerChar)
-		nameS   = ui.StyleCurrentBranch.Width(nameW).Render(nameText)
+		nameS = ui.HighlightMatch(nameText, query, ui.StyleCurrentBranch.Width(nameW))
 	} else if b.IsRemote {
 		markerS = " "
-		nameS   = ui.StyleRemoteName.Width(nameW).Render(nameText)
+		nameS = ui.HighlightMatch(nameText, query, ui.StyleRemoteName.Width(nameW))
 	} else {
 		markerS = " "
-		nameS   = lipgloss.NewStyle().Width(nameW).Render(nameText)
+		nameS = ui.HighlightMatch(nameText, query, lipgloss.NewStyle().Width(nameW))
 	}
 
 	statusS := statusStyle.Width(colStatus).Render(statusText)

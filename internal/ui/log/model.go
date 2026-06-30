@@ -515,7 +515,7 @@ func (m Model) View() string {
 // renderFilterLine renders the always-on fuzzy filter input. A loader is shown
 // while the debounced full-history git-grep refetch is in flight.
 func (m Model) renderFilterLine() string {
-	bar := "  " + ui.StyleDim.Render("filter: ") + m.filterInput.View()
+	bar := ui.FilterPill(m.filterInput.View(), len(m.commits), len(m.base))
 	if m.listLoading {
 		bar += "  " + m.spinner.View() + " " + ui.StyleDim.Render("searching history…")
 	}
@@ -735,7 +735,7 @@ func (m Model) renderListRow(idx, lw int) string {
 	}
 
 	hashS    := lipgloss.NewStyle().Foreground(ui.ColorHash).Width(colHash).Render(hashText)
-	subjectS := lipgloss.NewStyle().Width(sw).Render(subjectText)
+	subjectS := ui.HighlightMatch(subjectText, m.filterInput.Value(), lipgloss.NewStyle().Width(sw))
 	authorS  := lipgloss.NewStyle().Foreground(ui.ColorDesc).Width(colAuthor).Render(authorText)
 	timeS    := ui.StyleRelTime.Width(colTime).Render(timeText)
 
