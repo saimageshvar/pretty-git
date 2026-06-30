@@ -2,6 +2,7 @@ package cleanup
 
 import (
 	"fmt"
+	"sort"
 	"strings"
 
 	"github.com/charmbracelet/bubbles/key"
@@ -428,6 +429,7 @@ func (m Model) viewConfirm() string {
 		for c := range plan {
 			children = append(children, c)
 		}
+		sort.Strings(children) // deterministic order — map iteration is randomized, which flickered across re-renders
 		sb.WriteString("  " + ui.StyleDim.Render(fmt.Sprintf("↪ reparents %d child branch(es): ", len(plan))) +
 			strings.Join(children, ", ") + "\n")
 	}
