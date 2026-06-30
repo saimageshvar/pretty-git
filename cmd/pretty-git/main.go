@@ -34,7 +34,7 @@ func main() {
 
 	// Per-command help: `pgit <command> -h|--help`.
 	switch os.Args[1] {
-	case "branch", "checkout", "log", "merge", "list", "prompt":
+	case "branch", "checkout", "log", "merge", "list", "clean", "prompt":
 		if wantsHelp(os.Args[2:]) {
 			fmt.Fprint(os.Stdout, commandHelp(os.Args[1]))
 			return
@@ -57,6 +57,8 @@ func main() {
 		runWithUpdate("merge", runMerge)
 	case "list":
 		runWithUpdate("list", runList)
+	case "clean":
+		runWithUpdate("clean", runClean)
 	case "prompt":
 		runWithUpdate("prompt", func() { runPrompt(os.Args[2:]) })
 	default:
@@ -74,6 +76,7 @@ func usage() string {
 		"  checkout <name>           switch to branch (create if missing)\n" +
 		"  checkout -b [name]        create new branch (-p parent, -d description)\n" +
 		"  list                      print branch tree (piped to pager)\n" +
+		"  clean                     delete merged branches (cleanup sweep)\n" +
 		"  log [ref]                 browse commit log\n" +
 		"  merge                     pick & merge a branch into the current one\n" +
 		"  prompt                    print git context for your shell prompt\n" +
