@@ -16,11 +16,10 @@ import (
 const maxVisible = 12
 
 type row struct {
-	branch     git.Branch
-	treePrefix string
-	merged     bool
-	checked    bool
-	forced     bool // unmerged but explicitly force-included
+	branch  git.Branch
+	merged  bool
+	checked bool
+	forced  bool // unmerged but explicitly force-included
 }
 
 type Model struct {
@@ -64,10 +63,9 @@ func New(branches []git.Branch, repoName string, w, h int) Model {
 		}
 		merged := git.MergedIntoParent(b)
 		rows = append(rows, row{
-			branch:     b,
-			treePrefix: n.TreePrefix,
-			merged:     merged,
-			checked:    merged,
+			branch:  b,
+			merged:  merged,
+			checked: merged,
 		})
 	}
 
@@ -263,11 +261,18 @@ func (m Model) doDelete() tea.Cmd {
 	all := m.allBranches
 	return func() tea.Msg {
 		plan := git.ReparentPlan(all, names)
-		var firstTarget string
+		// Only name a target when it's unambiguous: a single distinct non-empty
+		// destination. Multiple distinct targets (or all-to-root) → no "to X".
+		targetSet := make(map[string]bool)
 		for _, t := range plan {
 			if t != "" {
-				firstTarget = t
-				break
+				targetSet[t] = true
+			}
+		}
+		target := ""
+		if len(targetSet) == 1 {
+			for t := range targetSet {
+				target = t
 			}
 		}
 		deleted := 0
@@ -279,9 +284,9 @@ func (m Model) doDelete() tea.Cmd {
 			deleted++
 		}
 		if err := git.ApplyReparent(plan); err != nil {
-			return deleteDoneMsg{deleted: deleted, reparented: len(plan), target: firstTarget, err: err}
+			return deleteDoneMsg{deleted: deleted, reparented: len(plan), target: target, err: err}
 		}
-		return deleteDoneMsg{deleted: deleted, reparented: len(plan), target: firstTarget}
+		return deleteDoneMsg{deleted: deleted, reparented: len(plan), target: target}
 	}
 }
 
