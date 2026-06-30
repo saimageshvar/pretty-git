@@ -61,7 +61,7 @@ Usage:
 
 A static, scannable tree of all local branches with descriptions and
 vs-parent status (✓ merged, ↑N ahead, ↑N ↓M diverged). The current branch
-is marked with ★. Output is piped through $PAGER (default: less -FR).
+is marked with ● HEAD. Output is piped through $PAGER (default: less -FR).
 `
 	case "log":
 		return `pgit log — browse commit history
