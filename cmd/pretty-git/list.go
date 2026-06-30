@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"github.com/charmbracelet/lipgloss"
+	"golang.org/x/term"
 
 	"github.com/sai/pretty-git/internal/git"
 	ui "github.com/sai/pretty-git/internal/ui"
@@ -30,7 +31,9 @@ func runList() {
 
 	badge := fmt.Sprintf("%d branches", len(items))
 	sb.WriteString(ui.Header(ui.IconBranches, "Branches", "", repoName, badge) + "\n")
-	sb.WriteString(ui.StyleDivider.Render(strings.Repeat("─", 80)) + "\n")
+	w, _, terr := term.GetSize(int(os.Stdout.Fd()))
+	width := dividerWidth(w, terr == nil)
+	sb.WriteString(ui.StyleDivider.Render(strings.Repeat("─", width)) + "\n")
 
 	for _, item := range items {
 		sb.WriteString(renderTreeLine(item))
@@ -55,6 +58,18 @@ func buildTreeItems(branches []git.Branch) []treeItem {
 	return result
 }
 
+// dividerWidth returns the rule width: the terminal width capped to 120 when
+// known, else 80 (used when stdout is piped and has no size).
+func dividerWidth(termWidth int, ok bool) int {
+	if !ok || termWidth <= 0 {
+		return 80
+	}
+	if termWidth > 120 {
+		return 120
+	}
+	return termWidth
+}
+
 func renderTreeLine(item treeItem) string {
 	b := item.branch
 
@@ -62,7 +77,7 @@ func renderTreeLine(item treeItem) string {
 
 	var name string
 	if b.IsCurrent {
-		name = ui.StyleCurrentBranch.Render("★ " + b.Name)
+		name = ui.StyleCurrentBranch.Render(b.Name) + "  " + ui.StyleHeadBadge.Render("● HEAD")
 	} else {
 		name = lipgloss.NewStyle().Foreground(ui.ColorHeader).Render(b.Name)
 	}
@@ -73,18 +88,23 @@ func renderTreeLine(item treeItem) string {
 	}
 
 	var status string
-	if b.Parent != "" {
-		switch {
-		case b.ParentAhead == 0:
-			status = "  " + lipgloss.NewStyle().Foreground(ui.ColorParentMerged).Render("✓ merged")
-		case b.ParentBehind == 0:
-			status = "  " + lipgloss.NewStyle().Foreground(ui.ColorParentAhead).Render(fmt.Sprintf("↑%d", b.ParentAhead))
-		default:
-			status = "  " + lipgloss.NewStyle().Foreground(ui.ColorParentDiverged).Render(fmt.Sprintf("↑%d ↓%d", b.ParentAhead, b.ParentBehind))
-		}
+	switch {
+	case b.Parent == "":
+		status = "  " + ui.StyleRootLabel.Render("root")
+	case b.ParentAhead == 0:
+		status = "  " + lipgloss.NewStyle().Foreground(ui.ColorParentMerged).Render("✓ merged")
+	case b.ParentBehind == 0:
+		status = "  " + lipgloss.NewStyle().Foreground(ui.ColorParentAhead).Render(fmt.Sprintf("↑%d", b.ParentAhead))
+	default:
+		status = "  " + lipgloss.NewStyle().Foreground(ui.ColorParentDiverged).Render(fmt.Sprintf("↑%d ↓%d", b.ParentAhead, b.ParentBehind))
 	}
 
-	return prefix + name + desc + status
+	var when string
+	if b.RelTime != "" {
+		when = "  " + ui.StyleRelTime.Render(b.RelTime)
+	}
+
+	return prefix + name + status + desc + when
 }
 
 func page(output string) {
