@@ -55,19 +55,27 @@ type deleteDoneMsg struct {
 // local, non-current branches; merged-into-parent ones start checked.
 func New(branches []git.Branch, repoName string, w, h int) Model {
 	nodes := ui.BuildBranchTree(branches, "")
-	var rows []row
+	var merged, other []row
 	for _, n := range nodes {
 		b := n.Branch
 		if b.IsRemote || b.IsCurrent {
 			continue
 		}
-		merged := git.MergedIntoParent(b)
-		rows = append(rows, row{
+		isMerged := git.MergedIntoParent(b)
+		r := row{
 			branch:  b,
-			merged:  merged,
-			checked: merged,
-		})
+			merged:  isMerged,
+			checked: isMerged,
+		}
+		if isMerged {
+			merged = append(merged, r)
+		} else {
+			other = append(other, r)
+		}
 	}
+	// Group merged-first (stable within each group) so the pre-selected rows
+	// cluster at the top under their section header.
+	rows := append(merged, other...)
 
 	vis := len(rows)
 	if vis > maxVisible {
@@ -332,6 +340,15 @@ func (m Model) View() string {
 		end = len(m.rows)
 	}
 	for i := m.offset; i < end; i++ {
+		// Emit a dim, non-selectable section header at the top of each group as
+		// it scrolls into view (first visible row, or a merged/unmerged boundary).
+		if i == m.offset || m.rows[i].merged != m.rows[i-1].merged {
+			if m.rows[i].merged {
+				sb.WriteString(ui.StyleDim.Render(" Merged into parent — pre-selected:") + "\n")
+			} else {
+				sb.WriteString(ui.StyleDim.Render(" Unmerged — Shift+D to include:") + "\n")
+			}
+		}
 		sb.WriteString(m.renderRow(i) + "\n")
 	}
 
@@ -339,14 +356,24 @@ func (m Model) View() string {
 	if m.err != "" {
 		sb.WriteString("  " + ui.StyleError.Render("✗ "+m.err) + "\n")
 	}
-	sb.WriteString("  " + ui.RenderHints(
-		[2]string{"↑↓", "nav"},
-		[2]string{"space", "toggle"},
-		[2]string{"a", "all"},
-		[2]string{"shift+D", "force"},
-		[2]string{"enter", "delete"},
-		[2]string{"esc", "cancel"},
-	))
+	// Context-aware hints: a merged row can be toggled / select-all'd; an
+	// unmerged or root row needs Shift+D to be force-included.
+	if len(m.rows) > 0 && m.rows[m.cursor].merged {
+		sb.WriteString("  " + ui.RenderHints(
+			[2]string{"↑↓", "nav"},
+			[2]string{"space", "toggle"},
+			[2]string{"a", "all"},
+			[2]string{"enter", "delete"},
+			[2]string{"esc", "cancel"},
+		))
+	} else {
+		sb.WriteString("  " + ui.RenderHints(
+			[2]string{"↑↓", "nav"},
+			[2]string{"shift+D", "force-include"},
+			[2]string{"enter", "delete"},
+			[2]string{"esc", "cancel"},
+		))
+	}
 	return sb.String()
 }
 
@@ -361,6 +388,8 @@ func (m Model) renderRow(i int) string {
 
 	var status string
 	switch {
+	case b.Parent == "":
+		status = ui.StyleDim.Render("no parent")
 	case r.merged:
 		status = lipgloss.NewStyle().Foreground(ui.ColorParentMerged).Render("✓ merged")
 	default:
@@ -368,9 +397,14 @@ func (m Model) renderRow(i int) string {
 			Render(fmt.Sprintf("↑%d unmerged", b.ParentAhead))
 	}
 
-	parent := ui.StyleDim.Render("→ " + b.Parent)
 	when := ui.StyleRelTime.Render(b.RelTime)
-	line := fmt.Sprintf("%s %s  %s  %s  %s", box, b.Name, parent, status, when)
+	var line string
+	if b.Parent != "" {
+		parent := ui.StyleDim.Render("→ " + b.Parent)
+		line = fmt.Sprintf("%s %s  %s  %s  %s", box, b.Name, parent, status, when)
+	} else {
+		line = fmt.Sprintf("%s %s  %s  %s", box, b.Name, status, when)
+	}
 
 	if i == m.cursor {
 		return lipgloss.NewStyle().

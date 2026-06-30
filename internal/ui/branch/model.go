@@ -1185,9 +1185,32 @@ func (m Model) editFooter() string {
 
 
 
+// shortHelpBindings returns the footer key hints, hiding the edit/delete hints
+// when they don't apply to the highlighted row (current branch can't be
+// deleted; remotes can't be edited or deleted). Select mode is unchanged.
+func (m Model) shortHelpBindings() []key.Binding {
+	if m.mode == ModeSelect {
+		return m.keys.ShortHelp()
+	}
+	bindings := []key.Binding{m.keys.Up, m.keys.Down, m.keys.Switch}
+	have := len(m.filtered) > 0 && m.cursor < len(m.filtered)
+	var sel git.Branch
+	if have {
+		sel = m.filtered[m.cursor].branch
+	}
+	if have && !sel.IsRemote {
+		bindings = append(bindings, m.keys.Edit)
+	}
+	if have && !sel.IsRemote && !sel.IsCurrent {
+		bindings = append(bindings, m.keys.Delete)
+	}
+	bindings = append(bindings, m.keys.Cleanup, m.keys.EscBack)
+	return bindings
+}
+
 func (m Model) footer() string {
 	filterPrompt := ui.FilterPill(m.filterInput.View(), len(m.filtered), len(m.treeItems))
-	hints := "  " + m.help.ShortHelpView(m.keys.ShortHelp())
+	hints := "  " + m.help.ShortHelpView(m.shortHelpBindings())
 
 	switch {
 	case m.switching:

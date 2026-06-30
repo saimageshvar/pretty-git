@@ -24,6 +24,10 @@ func TestNewPrechecksMerged(t *testing.T) {
 	if len(got) != 2 {
 		t.Errorf("preselected = %v, want [a b]", got)
 	}
+	// Merged rows are grouped first: the first 2 rows must be the merged ones.
+	if !m.rows[0].merged || !m.rows[1].merged {
+		t.Errorf("first rows merged = %v,%v, want true,true", m.rows[0].merged, m.rows[1].merged)
+	}
 }
 
 func TestToggleAndForce(t *testing.T) {
