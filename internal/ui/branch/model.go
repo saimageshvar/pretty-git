@@ -121,8 +121,9 @@ type editSavedMsg struct {
 }
 
 type deletedMsg struct {
-	err  error
-	name string
+	err         error
+	reparentErr error
+	name        string
 }
 
 type reloadedMsg struct {
@@ -320,6 +321,10 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if msg.err != nil {
 			m.err = msg.err.Error()
 			return m, nil
+		}
+		if msg.reparentErr != nil {
+			m.err = "deleted '" + msg.name + "', but reparenting children failed: " +
+				msg.reparentErr.Error() + " — fix with ctrl+e"
 		}
 		return m, reloadBranches()
 
@@ -522,8 +527,8 @@ func doDelete(target git.Branch, all []git.Branch, force bool) tea.Cmd {
 		}
 		git.PurgeMetadata(target.Name)
 		plan := git.ReparentPlan(all, []string{target.Name})
-		_ = git.ApplyReparent(plan)
-		return deletedMsg{name: target.Name}
+		reErr := git.ApplyReparent(plan)
+		return deletedMsg{name: target.Name, reparentErr: reErr}
 	}
 }
 

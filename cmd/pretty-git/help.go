@@ -19,6 +19,8 @@ Keys:
   PgUp/PgDn   page
   enter       switch to the selected branch
   ctrl+e      edit the branch's parent and description
+  ctrl+x      delete the selected branch (shift+D to force unmerged)
+  ctrl+k      open the cleanup sweep (delete merged branches)
   esc         clear the filter, or quit if empty
   ctrl+c      quit
 

@@ -5,7 +5,7 @@ import "testing"
 
 func sample() []git.Branch {
 	return []git.Branch{
-		{Name: "main"},                                 // root, excluded as candidate? no parent -> not merged
+		{Name: "main"},                                 // root, no parent -> not merged
 		{Name: "a", Parent: "main", ParentAhead: 0},   // merged -> precheck
 		{Name: "b", Parent: "main", ParentAhead: 0},   // merged -> precheck
 		{Name: "c", Parent: "main", ParentAhead: 2},   // unmerged

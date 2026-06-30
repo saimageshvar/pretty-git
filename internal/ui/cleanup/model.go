@@ -165,6 +165,18 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 
 	case tea.WindowSizeMsg:
 		m.width = msg.Width
+		vis := len(m.rows)
+		if vis > maxVisible {
+			vis = maxVisible
+		}
+		if msg.Height > 6 && vis > msg.Height-6 {
+			vis = msg.Height - 6
+		}
+		if vis < 1 {
+			vis = 1
+		}
+		m.visibleRows = vis
+		m.clampScroll()
 		return m, nil
 
 	case deleteDoneMsg:
