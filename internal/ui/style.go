@@ -127,4 +127,14 @@ var (
 	// Tree connector characters
 	StyleTreeConnector = lipgloss.NewStyle().
 				Foreground(ColorTreeConnector)
+
+	// "● HEAD" badge marking the current branch even when not the cursor.
+	StyleHeadBadge = lipgloss.NewStyle().
+			Bold(true).
+			Foreground(ColorCurrentBranch)
+
+	// Dim "root" label shown in the vs-parent column for parent-less branches.
+	StyleRootLabel = lipgloss.NewStyle().
+			Italic(true).
+			Foreground(ColorDim)
 )

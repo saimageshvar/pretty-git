@@ -1040,8 +1040,11 @@ func renderHeaders(termWidth int) string {
 }
 
 func parentStatusText(b git.Branch) (text string, style lipgloss.Style) {
-	if b.Parent == "" || b.IsRemote {
+	if b.IsRemote {
 		return padRight("", colStatus), lipgloss.NewStyle()
+	}
+	if b.Parent == "" {
+		return padRight("root", colStatus), ui.StyleRootLabel
 	}
 	switch {
 	case b.ParentAhead == 0:
