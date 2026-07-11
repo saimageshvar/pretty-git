@@ -118,6 +118,7 @@ type editSavedMsg struct {
 	desc   string // "" = cleared
 	ahead  int
 	behind int
+	known  bool // parent resolved when computing ahead/behind
 }
 
 type deletedMsg struct {
@@ -247,6 +248,9 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.cleanup = updated.(cleanupui.Model)
 		if m.cleanup.Finished() {
 			m.cleaning = false
+			// Surface any branches git refused to delete; reloadedMsg leaves
+			// m.err intact on success so the warning survives the reload.
+			m.err = m.cleanup.FailSummary()
 			// A non-empty result means branches were deleted -> reload the tree.
 			if m.cleanup.Result() != "" {
 				return m, tea.Batch(reloadBranches(), m.spinner.Tick)
@@ -303,6 +307,7 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				m.branches[i].Parent = msg.parent
 				m.branches[i].ParentAhead = msg.ahead
 				m.branches[i].ParentBehind = msg.behind
+				m.branches[i].ParentKnown = msg.known
 				m.branches[i].Description = msg.desc
 				break
 			}
@@ -520,8 +525,15 @@ func (m Model) updateDelete(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 	return m, nil
 }
 
-func doDelete(target git.Branch, all []git.Branch, force bool) tea.Cmd {
+// doDelete removes target, purges its metadata, and reparents its children.
+// userForce is the caller's explicit "-D" intent (shift+D); otherwise the
+// branch is force-deleted only when provably contained in its parent, so a
+// stacked child that pgit shows as merged deletes on plain enter (git's own -d
+// checks HEAD, not the pgit-parent, and would wrongly refuse it) while an
+// unverifiable parent still falls back to the safe -d.
+func doDelete(target git.Branch, all []git.Branch, userForce bool) tea.Cmd {
 	return func() tea.Msg {
+		force := userForce || git.ContainedInParent(target.Name, target.Parent)
 		if err := git.DeleteBranch(target.Name, force); err != nil {
 			return deletedMsg{err: err, name: target.Name}
 		}
@@ -846,6 +858,9 @@ func buildBranchDetailLines(b git.Branch, dw int) []string {
 		var statusText string
 		var statusStyle lipgloss.Style
 		switch {
+		case !b.ParentKnown:
+			statusText = "⚠ parent branch missing"
+			statusStyle = ui.StyleWarning.Bold(true)
 		case b.ParentAhead == 0:
 			statusText = "✓ all commits merged"
 			statusStyle = lipgloss.NewStyle().Foreground(ui.ColorParentMerged).Bold(true)
@@ -1280,6 +1295,8 @@ func parentStatusText(b git.Branch) (text string, style lipgloss.Style) {
 		return padRight("root", colStatus), ui.StyleRootLabel
 	}
 	switch {
+	case !b.ParentKnown:
+		return padRight("⚠ parent gone", colStatus), ui.StyleWarning
 	case b.ParentAhead == 0:
 		return padRight("✓ merged", colStatus),
 			lipgloss.NewStyle().Foreground(ui.ColorParentMerged)
@@ -1387,10 +1404,11 @@ func doSaveEdit(branch, parent, desc string) tea.Cmd {
 		}
 
 		var ahead, behind int
+		var known bool
 		if parent != "" {
-			ahead, behind = git.ParentAheadBehind(branch, parent)
+			ahead, behind, known = git.ParentAheadBehind(branch, parent)
 		}
-		return editSavedMsg{branch: branch, parent: parent, desc: desc, ahead: ahead, behind: behind}
+		return editSavedMsg{branch: branch, parent: parent, desc: desc, ahead: ahead, behind: behind, known: known}
 	}
 }
 

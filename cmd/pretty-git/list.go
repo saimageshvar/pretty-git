@@ -91,6 +91,8 @@ func renderTreeLine(item treeItem) string {
 	switch {
 	case b.Parent == "":
 		status = "  " + ui.StyleRootLabel.Render("root")
+	case !b.ParentKnown:
+		status = "  " + ui.StyleWarning.Render("⚠ parent gone")
 	case b.ParentAhead == 0:
 		status = "  " + lipgloss.NewStyle().Foreground(ui.ColorParentMerged).Render("✓ merged")
 	case b.ParentBehind == 0:

@@ -23,6 +23,7 @@ type Branch struct {
 	Parent       string // value of branch.<name>.pgit-parent config; empty = root
 	ParentAhead  int    // commits in this branch not yet in parent
 	ParentBehind int    // commits in parent not yet in this branch
+	ParentKnown  bool   // true when Parent is set AND resolves (ahead/behind are real)
 	Description  string // value of branch.<name>.pgit-desc config; empty = none
 }
 
@@ -106,6 +107,7 @@ func listLocal() ([]Branch, error) {
 		name   string
 		ahead  int
 		behind int
+		known  bool
 	}
 	ch := make(chan parentResult, len(branches))
 	var wg sync.WaitGroup
@@ -116,8 +118,8 @@ func listLocal() ([]Branch, error) {
 		wg.Add(1)
 		go func(name, parent string) {
 			defer wg.Done()
-			a, beh := ParentAheadBehind(name, parent)
-			ch <- parentResult{name, a, beh}
+			a, beh, ok := ParentAheadBehind(name, parent)
+			ch <- parentResult{name, a, beh, ok}
 		}(b.Name, b.Parent)
 	}
 	go func() {
@@ -132,6 +134,7 @@ func listLocal() ([]Branch, error) {
 		if r, ok := statusMap[branches[i].Name]; ok {
 			branches[i].ParentAhead = r.ahead
 			branches[i].ParentBehind = r.behind
+			branches[i].ParentKnown = r.known
 		}
 	}
 
@@ -142,17 +145,21 @@ func listLocal() ([]Branch, error) {
 // Uses `git rev-list --left-right --count branch...parent`:
 //   - left  (ahead)  = commits in branch not in parent
 //   - right (behind) = commits in parent not in branch
-func ParentAheadBehind(branch, parent string) (ahead, behind int) {
+//
+// ok reports whether the counts are real: it is false when the command fails
+// (typically because parent does not resolve — e.g. a deleted/renamed parent),
+// so callers can distinguish "0 ahead, truly merged" from "couldn't tell".
+func ParentAheadBehind(branch, parent string) (ahead, behind int, ok bool) {
 	out, err := run("git", "rev-list", "--left-right", "--count", branch+"..."+parent)
 	if err != nil {
-		return 0, 0
+		return 0, 0, false
 	}
 	parts := strings.Fields(strings.TrimSpace(out))
 	if len(parts) == 2 {
 		ahead, _ = strconv.Atoi(parts[0])
 		behind, _ = strconv.Atoi(parts[1])
 	}
-	return
+	return ahead, behind, true
 }
 
 // parseLocalLine parses one line of `git branch -vv` output.

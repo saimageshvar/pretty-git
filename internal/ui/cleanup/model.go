@@ -38,18 +38,16 @@ type Model struct {
 	quitting   bool
 	standalone bool // true when run by `pgit clean` (returns tea.Quit on finish)
 
-	result string // summary after deletion
-	err    string
+	result      string // success summary after deletion (empty if nothing deleted)
+	failSummary string // summary of branches git refused to delete (empty if none)
+	err         string
 
 	spinner spinner.Model
 	keys    keyMap
 }
 
 type deleteDoneMsg struct {
-	deleted    int
-	reparented int
-	target     string // grandparent target summary (first non-root target)
-	err        error
+	res git.SweepResult
 }
 
 // New builds a cleanup Model from the full local branch set. Candidates are the
@@ -113,8 +111,12 @@ func (m Model) Init() tea.Cmd { return m.spinner.Tick }
 // Finished reports that the sweep is complete (deleted or user quit).
 func (m Model) Finished() bool { return m.done || m.quitting }
 
-// Result returns the post-deletion summary line (empty if user cancelled).
+// Result returns the post-deletion success summary (empty if nothing deleted).
 func (m Model) Result() string { return m.result }
+
+// FailSummary returns a warning line naming branches git refused to delete (or
+// a reparent failure), or empty if the sweep hit no errors.
+func (m Model) FailSummary() string { return m.failSummary }
 
 func (m *Model) toggle() {
 	if len(m.rows) == 0 {
@@ -165,6 +167,27 @@ func (m Model) selectedNames() []string {
 	return out
 }
 
+// deletions returns the checked branches as a delete plan. Merged rows carry
+// their pgit-parent so the git layer can verify containment before force-
+// deleting (git's plain `-d` compares against HEAD/upstream, not the pgit-
+// parent, so it wrongly refuses stacked children — and in a bulk sweep the user
+// can't check out each parent first). Force-included unmerged rows (Shift+D)
+// are marked UserForced so they delete on the user's explicit say-so.
+func (m Model) deletions() []git.PlannedDelete {
+	var out []git.PlannedDelete
+	for _, r := range m.rows {
+		if !r.checked {
+			continue
+		}
+		out = append(out, git.PlannedDelete{
+			Name:       r.branch.Name,
+			Parent:     r.branch.Parent,
+			UserForced: r.forced,
+		})
+	}
+	return out
+}
+
 func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	switch msg := msg.(type) {
 	case spinner.TickMsg:
@@ -190,22 +213,31 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 
 	case deleteDoneMsg:
 		m.deleting = false
-		if msg.err != nil {
-			m.err = msg.err.Error()
-			m.confirming = false
-			return m, nil
-		}
-		summary := fmt.Sprintf("✓ deleted %d", msg.deleted)
-		if msg.reparented > 0 {
-			summary += fmt.Sprintf(" · reparented %d child", msg.reparented)
-			if msg.reparented != 1 {
-				summary += "ren"
+		m.confirming = false
+		res := msg.res
+
+		if n := len(res.Deleted); n > 0 {
+			summary := fmt.Sprintf("✓ deleted %d", n)
+			// Only claim reparenting when it actually succeeded.
+			if res.Reparented > 0 && res.ReparentErr == nil {
+				summary += fmt.Sprintf(" · reparented %d child", res.Reparented)
+				if res.Reparented != 1 {
+					summary += "ren"
+				}
+				if res.Target != "" {
+					summary += " to " + res.Target
+				}
 			}
-			if msg.target != "" {
-				summary += " to " + msg.target
-			}
+			m.result = summary
 		}
-		m.result = summary
+
+		// The successful deletions above stand; report what could NOT be deleted
+		// (and why) as a non-fatal, clearly itemized warning.
+		m.failSummary = failSummary(res)
+		if m.failSummary != "" {
+			m.err = m.failSummary
+		}
+
 		m.done = true
 		if m.standalone {
 			return m, tea.Quit
@@ -271,43 +303,45 @@ func (m *Model) clampScroll() {
 
 // doDelete deletes the checked branches, reparents surviving children, and
 // purges the deleted branches' own metadata.
-func (m Model) doDelete() tea.Cmd {
-	names := m.selectedNames()
-	forced := make(map[string]bool)
-	for _, r := range m.rows {
-		if r.checked && r.forced {
-			forced[r.branch.Name] = true
+// failSummary renders a clear, itemized account of what the sweep could NOT
+// delete — each branch with git's reason — plus any reparenting failure. It is
+// empty when the sweep hit no errors.
+func failSummary(res git.SweepResult) string {
+	var lines []string
+	switch n := len(res.Failed); {
+	case n == 1:
+		f := res.Failed[0]
+		lines = append(lines, fmt.Sprintf("could not delete %s — %s", f.Name, firstLine(f.Err)))
+	case n > 1:
+		lines = append(lines, fmt.Sprintf("could not delete %d branches:", n))
+		for _, f := range res.Failed {
+			lines = append(lines, fmt.Sprintf("    • %s — %s", f.Name, firstLine(f.Err)))
 		}
 	}
+	if res.ReparentErr != nil {
+		lines = append(lines, "reparent failed — "+firstLine(res.ReparentErr.Error()))
+	}
+	return strings.Join(lines, "\n")
+}
+
+// firstLine returns the first non-empty line of git's output, stripping a
+// leading "error: " so the reason reads cleanly (git often trails with hints).
+func firstLine(s string) string {
+	for _, ln := range strings.Split(s, "\n") {
+		ln = strings.TrimSpace(ln)
+		if ln == "" {
+			continue
+		}
+		return strings.TrimPrefix(ln, "error: ")
+	}
+	return strings.TrimSpace(s)
+}
+
+func (m Model) doDelete() tea.Cmd {
+	dels := m.deletions()
 	all := m.allBranches
 	return func() tea.Msg {
-		plan := git.ReparentPlan(all, names)
-		// Only name a target when it's unambiguous: a single distinct non-empty
-		// destination. Multiple distinct targets (or all-to-root) → no "to X".
-		targetSet := make(map[string]bool)
-		for _, t := range plan {
-			if t != "" {
-				targetSet[t] = true
-			}
-		}
-		target := ""
-		if len(targetSet) == 1 {
-			for t := range targetSet {
-				target = t
-			}
-		}
-		deleted := 0
-		for _, n := range names {
-			if err := git.DeleteBranch(n, forced[n]); err != nil {
-				return deleteDoneMsg{deleted: deleted, err: err}
-			}
-			git.PurgeMetadata(n)
-			deleted++
-		}
-		if err := git.ApplyReparent(plan); err != nil {
-			return deleteDoneMsg{deleted: deleted, reparented: len(plan), target: target, err: err}
-		}
-		return deleteDoneMsg{deleted: deleted, reparented: len(plan), target: target}
+		return deleteDoneMsg{res: git.SweepDelete(all, dels)}
 	}
 }
 
@@ -391,6 +425,8 @@ func (m Model) renderRow(i int) string {
 	switch {
 	case b.Parent == "":
 		status = ui.StyleDim.Render("no parent")
+	case !b.ParentKnown:
+		status = ui.StyleWarning.Render("⚠ parent missing")
 	case r.merged:
 		status = lipgloss.NewStyle().Foreground(ui.ColorParentMerged).Render("✓ merged")
 	default:

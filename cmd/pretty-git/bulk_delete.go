@@ -49,7 +49,12 @@ func runBulkDelete() {
 		fmt.Fprintf(os.Stderr, "pgit: %v\n", err)
 		os.Exit(1)
 	}
-	if final, ok := result.(cleanupui.Model); ok && final.Result() != "" {
-		fmt.Println(final.Result())
+	if final, ok := result.(cleanupui.Model); ok {
+		if final.Result() != "" {
+			fmt.Println(final.Result())
+		}
+		if final.FailSummary() != "" {
+			fmt.Fprintln(os.Stderr, "⚠ "+final.FailSummary())
+		}
 	}
 }
